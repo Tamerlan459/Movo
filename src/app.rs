@@ -13,7 +13,7 @@ async fn auth_post(path: &str, payload: serde_json::Value) -> Result<String, Str
     let url = format!("{}{}", API_BASE_URL.trim_end_matches('/'), path);
     let body = serde_json::to_string(&payload).map_err(|_| "Не удалось подготовить запрос".to_string())?;
     let response = gloo_net::http::Request::post(&url)
-        .credentials_mode(web_sys::RequestCredentials::Include)
+        .credentials(web_sys::RequestCredentials::Include)
         .header("Content-Type", "application/json")
         .body(body)
         .map_err(|_| "Не удалось создать запрос".to_string())?
@@ -83,10 +83,6 @@ pub fn App() -> impl IntoView {
     let (auth_token, set_auth_token) = signal(String::new());
     let (auth_busy, set_auth_busy) = signal(false);
     let (auth_message, set_auth_message) = signal(String::new());
-    let is_login = move || auth_mode.get() == "login";
-    let is_register = move || auth_mode.get() == "register";
-    let is_forgot = move || auth_mode.get() == "forgot";
-    let is_reset = move || auth_mode.get() == "reset";
 
     let send_preview = move || {
         let text = draft.get().trim().to_string();
