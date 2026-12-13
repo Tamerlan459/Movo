@@ -21,14 +21,29 @@ jobs:
       GIT_DEFAULT_HASH: sha256
     steps:
       - uses: actions/checkout@v4
+
       - name: Install Rust and WebAssembly target
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+
+      - name: Cache Rust dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cache Trunk binary
+        id: trunk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/trunk
+          key: trunk-${{ runner.os }}-v1
+
       - name: Install Trunk
+        if: steps.trunk-cache.outputs.cache-hit != 'true'
         run: cargo install trunk --locked
+
       - name: Build site
         run: trunk build --release --public-url "/Movo/"
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
