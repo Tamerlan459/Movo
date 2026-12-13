@@ -176,7 +176,7 @@ fn session_cookie(token: &str, secure: bool) -> String {
 }
 
 fn clear_session_cookie(secure: bool) -> String {
-    let secure_flag = if secure { "; Secure" } else { "" };
+    let secure_flag = if secure { "; Secure; Partitioned" } else { "" };
     let same_site = if secure { "None" } else { "Lax" };
     format!(
         "{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite={same_site}{secure_flag}"
@@ -1177,12 +1177,12 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 fn temporary_cookie(name: &str, value: &str, secure: bool) -> String {
-    let secure_flag = if secure { "; Secure" } else { "" };
+    let secure_flag = if secure { "; Secure; Partitioned" } else { "" };
     format!("{name}={value}; Path=/v1/auth/google; Max-Age=600; HttpOnly; SameSite=Lax{secure_flag}")
 }
 
 fn clear_temporary_cookie(name: &str, secure: bool) -> String {
-    let secure_flag = if secure { "; Secure" } else { "" };
+    let secure_flag = if secure { "; Secure; Partitioned" } else { "" };
     format!("{name}=; Path=/v1/auth/google; Max-Age=0; HttpOnly; SameSite=Lax{secure_flag}")
 }
 
