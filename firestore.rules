@@ -38,11 +38,14 @@ service cloud.firestore {
         && request.resource.data.photoURL.size() <= 2048
         && request.resource.data.e2eePublicKey is string
         && request.resource.data.e2eePublicKey.size() == 88
-        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.updatedAt == request.time
         && (!('onlineUntil' in request.resource.data)
           || request.resource.data.onlineUntil is number)
         && (!('lastSeenAt' in request.resource.data)
-          || request.resource.data.lastSeenAt is timestamp);
+          || request.resource.data.lastSeenAt == request.time)
+        && (!('onlineUntil' in request.resource.data)
+          || (request.resource.data.onlineUntil >= request.time.toMillis() - 120000
+            && request.resource.data.onlineUntil <= request.time.toMillis() + 120000));
     }
 
     match /profiles/{userId} {
@@ -77,8 +80,8 @@ service cloud.firestore {
         && request.resource.data.memberNames.keys().hasOnly(request.resource.data.members)
         && request.resource.data.lastMessage is string
         && request.resource.data.lastMessage.size() <= 200
-        && request.resource.data.createdAt is timestamp
-        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
         && exists(/databases/$(database)/documents/profiles/$(request.resource.data.members[0]))
         && exists(/databases/$(database)/documents/profiles/$(request.resource.data.members[1]));
 
@@ -89,7 +92,7 @@ service cloud.firestore {
           .hasOnly(['lastMessage', 'updatedAt'])
         && request.resource.data.lastMessage is string
         && request.resource.data.lastMessage.size() <= 200
-        && request.resource.data.updatedAt is timestamp;
+        && request.resource.data.updatedAt == request.time;
 
       allow delete: if false;
 
@@ -127,7 +130,7 @@ service cloud.firestore {
           && request.resource.data.readBy is list
           && request.resource.data.readBy.size() == 1
           && request.resource.data.readBy[0] == request.auth.uid
-          && request.resource.data.createdAt is timestamp;
+          && request.resource.data.createdAt == request.time;
 
         allow update: if isChatMember(chatId)
           && resource.data.senderId != request.auth.uid
