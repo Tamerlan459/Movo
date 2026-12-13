@@ -30,9 +30,14 @@ service cloud.firestore {
         allow read: if isChatMember(chatId);
         allow create: if isChatMember(chatId)
           && request.resource.data.senderId == request.auth.uid
-          && request.resource.data.text is string
-          && request.resource.data.text.size() > 0
-          && request.resource.data.text.size() <= 5000;
+          && request.resource.data.encryption == 'ECDH-P256+A256GCM'
+          && request.resource.data.ciphertext is string
+          && request.resource.data.ciphertext.size() > 0
+          && request.resource.data.ciphertext.size() <= 20000
+          && request.resource.data.iv is string
+          && request.resource.data.senderPublicKey is string
+          && request.resource.data.wrappedKeys is map
+          && request.auth.uid in request.resource.data.wrappedKeys;
         allow update, delete: if false;
       }
     }
