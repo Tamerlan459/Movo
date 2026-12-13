@@ -235,7 +235,7 @@ pub fn App() -> impl IntoView {
 
                     <div class="message-scroll">
                         <div class="date-divider"><span>"13 декабря 2026"</span></div>
-                        <div class="system-note"><Icon name="info" size=22 />" Это новый интерфейс Movo. Сервер и синхронизация ещё не подключены."</div>
+                        <div class="system-note"><Icon name="info" size=22 />"Демонстрационные сообщения. После входа здесь появятся ваши чаты."</div>
                         <div class="message-row">
                             <span class="chat-avatar avatar-lilac tiny">"M"</span>
                             <div class="message-content">
@@ -275,7 +275,7 @@ pub fn App() -> impl IntoView {
                     <div class="details-top"><span class="eyebrow">"M O V O"</span><button class="subtle-button">"•••"</button></div>
                     <div class="group-art"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="planet">"m"</div></div>
                     <h3>"Movo команда"</h3>
-                    <p class="muted">"Тестовое пространство нового интерфейса"</p>
+                    <p class="muted">"Ваше пространство Movo"</p>
                     <div class="detail-stats">
                         <div><strong>"2"</strong><small>"участника"</small></div>
                         <div><strong>"E2EE"</strong><small>"защита"</small></div>
@@ -304,23 +304,23 @@ pub fn App() -> impl IntoView {
                     <div class="auth-brand-mark">"m"</div>
                     <p class="eyebrow">"MOVO ACCOUNT"</p>
                     <h2 id="auth-title">"Аккаунт Movo"</h2>
-                    <p class="muted auth-description">"Выберите действие и заполните нужные поля."</p>
+                    <p class="muted auth-description">{move || match auth_mode.get().as_str() { "login" => "Войдите, чтобы открыть свой Movo.".to_string(), "register" => "Создайте аккаунт Movo за минуту.".to_string(), "forgot" => "Укажите почту, чтобы запросить ссылку сброса.".to_string(), "reset" => "Введите код из письма и новый пароль.".to_string(), _ => "Аккаунт Movo".to_string() }}</p>
                     <div class="auth-mode-tabs">
                         <button class:mode-active=move || auth_mode.get() == "login" on:click=move |_| { set_auth_mode.set("login".to_string()); set_auth_message.set(String::new()); }>"Вход"</button>
                         <button class:mode-active=move || auth_mode.get() == "register" on:click=move |_| { set_auth_mode.set("register".to_string()); set_auth_message.set(String::new()); }>"Регистрация"</button>
                         <button class:mode-active=move || auth_mode.get() == "forgot" on:click=move |_| { set_auth_mode.set("forgot".to_string()); set_auth_message.set(String::new()); }>"Забыли пароль"</button>
                         <button class:mode-active=move || auth_mode.get() == "reset" on:click=move |_| { set_auth_mode.set("reset".to_string()); set_auth_message.set(String::new()); }>"Новый пароль"</button>
                     </div>
-                    <label class="auth-label">"Имя (для регистрации)"
+                    <label class="auth-label" class:auth-field-hidden=move || auth_mode.get() != "register">"Имя"
                         <input class="auth-input" autocomplete="name" placeholder="Как вас зовут?" prop:value=move || auth_name.get() on:input=move |ev| set_auth_name.set(event_target_value(&ev)) />
                     </label>
-                    <label class="auth-label">"Электронная почта"
+                    <label class="auth-label" class:auth-field-hidden=move || auth_mode.get() == "reset">"Электронная почта"
                         <input class="auth-input" type="email" autocomplete="email" placeholder="name@example.com" prop:value=move || auth_email.get() on:input=move |ev| set_auth_email.set(event_target_value(&ev)) />
                     </label>
-                    <label class="auth-label">"Пароль (12–128 символов)"
+                    <label class="auth-label" class:auth-field-hidden=move || auth_mode.get() == "forgot">"Пароль (12–128 символов)"
                         <input class="auth-input" type="password" autocomplete="new-password" placeholder="Введите пароль" prop:value=move || auth_password.get() on:input=move |ev| set_auth_password.set(event_target_value(&ev)) />
                     </label>
-                    <label class="auth-label">"Токен из письма (только для сброса)"
+                    <label class="auth-label" class:auth-field-hidden=move || auth_mode.get() != "reset">"Код сброса пароля"
                         <input class="auth-input" autocomplete="one-time-code" placeholder="Токен сброса" prop:value=move || auth_token.get() on:input=move |ev| set_auth_token.set(event_target_value(&ev)) />
                     </label>
                     <button class="primary-button auth-submit" disabled=move || auth_busy.get() on:click=move |_| {
@@ -384,7 +384,7 @@ pub fn App() -> impl IntoView {
                     <p class="auth-feedback" role="status">{move || auth_message.get()}</p>
                     {if API_BASE_URL.is_empty() {
                         view! { <p class="auth-config-warning">"API ещё не настроен. Добавьте GitHub Actions Variable MOVO_API_URL с HTTPS-адресом Rust API."</p> }
-                    } else { view! { <p class="auth-config-hint">"Подключение к серверу Movo настроено."</p> } }}
+                    } else { view! { <p class="auth-config-hint">"Сервер Movo подключён. Данные входа проверяются сервером."</p> } }}
                 </section>
             </div>
 
