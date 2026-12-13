@@ -153,3 +153,39 @@ button{cursor:pointer}
 
 /* Custom Movo password reset screen */
 .reset-card .auth-wall-orb{margin-top:28px;margin-bottom:17px}.reset-card>p{margin-bottom:22px}.reset-form{gap:10px}.reset-form .email-auth-submit{margin-top:3px}.reset-status{width:100%;padding:14px;border-radius:13px;background:#f5f3fc;color:#777087;font-size:12px;line-height:1.6}.reset-invalid{background:#fff1f1;color:#a64b4b}
+
+/* Movo motion system */
+@keyframes movoPageIn{from{opacity:0;transform:translateY(12px) scale(.992)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes movoChatIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes movoMessageIn{from{opacity:0;transform:translateY(9px) scale(.975)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes movoFloat{0%,100%{transform:translateY(0) rotate(0deg)}50%{transform:translateY(-8px) rotate(2deg)}}
+@keyframes movoGlow{0%,100%{box-shadow:0 15px 35px #796bda35,inset -10px -13px 25px #5342b744}50%{box-shadow:0 20px 48px #796bda50,inset -10px -13px 25px #5342b744}}
+@keyframes movoToastIn{from{opacity:0;transform:translate(-50%,12px) scale(.97)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+.sidebar,.conversation,.info-panel,.auth-wall-card{animation:movoPageIn .48s cubic-bezier(.2,.75,.25,1) both}
+.sidebar{animation-delay:.03s}.conversation{animation-delay:.08s}.info-panel{animation-delay:.13s}
+.chat-row{animation:movoChatIn .32s ease both;transition:background .2s ease,transform .2s ease,box-shadow .2s ease}
+.chat-row:nth-child(1){animation-delay:.03s}.chat-row:nth-child(2){animation-delay:.06s}.chat-row:nth-child(3){animation-delay:.09s}.chat-row:nth-child(4){animation-delay:.12s}.chat-row:nth-child(5){animation-delay:.15s}.chat-row:nth-child(n+6){animation-delay:.18s}
+.chat-row:hover{transform:translateX(3px)}
+.avatar,.brand-mark,.feature-icon,.modal-icon{transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .22s ease}
+.chat-row:hover .avatar,.feature-list>div:hover .feature-icon{transform:scale(1.07) rotate(-3deg)}
+.brand-mark:hover{transform:rotate(-8deg) scale(1.06)}
+.message-line{animation:movoMessageIn .24s cubic-bezier(.2,.8,.2,1) both}
+.bubble{transition:transform .18s ease,box-shadow .18s ease}
+.message-line:hover .bubble{transform:translateY(-1px)}
+.send-button,.auth-wall-button,.email-auth-submit,.google-button,.modal-submit{transition:transform .16s ease,filter .16s ease,box-shadow .16s ease}
+.send-button:hover,.auth-wall-button:hover,.email-auth-submit:hover,.modal-submit:hover{transform:translateY(-2px);filter:brightness(1.05);box-shadow:0 9px 22px #7062dc35}
+.send-button:active,.auth-wall-button:active,.email-auth-submit:active,.modal-submit:active{transform:scale(.96)}
+.icon-button{transition:background .18s ease,color .18s ease,transform .18s ease}
+.icon-button:active{transform:scale(.9)}
+.composer{transition:border-color .2s ease,box-shadow .2s ease,transform .2s ease}
+.composer:focus-within{transform:translateY(-1px)}
+.hero-orb{animation:movoFloat 5s ease-in-out infinite,movoGlow 5s ease-in-out infinite}
+.orb-core{transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.hero-orb:hover .orb-core{transform:rotate(0deg) scale(1.08)}
+.auth-wall-orb{animation:movoFloat 4.5s ease-in-out infinite}
+.login-card{transition:transform .22s ease,box-shadow .22s ease}
+.login-card:hover{transform:translateY(-3px);box-shadow:0 12px 28px #51458a12}
+.toast{animation:movoToastIn .24s cubic-bezier(.2,.8,.2,1) both}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
