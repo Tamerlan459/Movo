@@ -393,3 +393,12 @@ body { color: var(--movo-ink); }
  .empty-state-chip { background:#25352b; border-color:#405b49; color:#c5e5cc; }
  .composer-wrap { background:linear-gradient(180deg,#1d1b2000,#1d1b20 18%); }
 }
+
+/* Distinct navigation states */
+.composer-hidden { display:none !important; }
+.chat-header .chat-person { flex:1; }
+.empty-conversation h2 { transition:opacity .18s ease; }
+.empty-conversation > p { transition:opacity .18s ease; }
+@media(max-width:700px) {
+  .composer-hidden { display:none !important; }
+}
