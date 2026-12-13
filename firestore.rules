@@ -53,8 +53,6 @@ service cloud.firestore {
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.e2eePublicKey == resource.data.e2eePublicKey
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedAt'])
-          || request.resource.data.updatedAt == request.time)
-        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedAt'])
           || request.resource.data.updatedAt == request.time);
       allow delete: if false;
     }
