@@ -4,17 +4,18 @@ import { getFirestore } from 'firebase/firestore'
 import { getStorage } from 'firebase/storage'
 
 const config = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  apiKey: 'AIzaSyBEt20r6Vr2znaOo-Lhcjlo_rFAjMxYjNw',
+  authDomain: 'movo-adf1a.firebaseapp.com',
+  projectId: 'movo-adf1a',
+  storageBucket: 'movo-adf1a.firebasestorage.app',
+  messagingSenderId: '1028743654254',
+  appId: '1:1028743654254:web:ccf9d51d987da8980d6f7f',
+  measurementId: 'G-QK0908R7BJ',
 }
 
-export const firebaseReady = Object.values(config).every(Boolean)
-export const app = firebaseReady ? initializeApp(config) : null
-export const auth = app ? getAuth(app) : null
-export const db = app ? getFirestore(app) : null
-export const storage = app ? getStorage(app) : null
+export const firebaseReady = true
+export const app = initializeApp(config)
+export const auth = getAuth(app)
+export const db = getFirestore(app)
+export const storage = getStorage(app)
 export const googleProvider = new GoogleAuthProvider()
