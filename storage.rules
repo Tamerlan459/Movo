@@ -1,19 +1,10 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    function isChatMember(chatId) {
-      return request.auth != null
-        && request.auth.uid in firestore.get(
-          /databases/(default)/documents/chats/$(chatId)
-        ).data.members;
-    }
-
-    match /chatMedia/{chatId}/{fileName} {
-      allow read: if isChatMember(chatId);
-      allow create, update: if isChatMember(chatId)
-        && request.resource.size < 20 * 1024 * 1024
-        && request.resource.contentType.matches('(image|audio)/.*');
-      allow delete: if isChatMember(chatId);
+    // File sharing is not implemented in the current Movo client.
+    // Deny all access until upload/download flows and validation are added.
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }
