@@ -1,4 +1,6 @@
-use leptos::prelude::*;\nuse wasm_bindgen_futures::spawn_local;\n
+use leptos::prelude::*;
+use wasm_bindgen_futures::spawn_local;
+
 const API_BASE_URL: &str = match option_env!("MOVO_API_URL") {
     Some(value) => value,
     None => "",
@@ -72,7 +74,15 @@ pub fn App() -> impl IntoView {
     let (draft, set_draft) = signal(String::new());
     let (notice, set_notice) = signal("Новый движок Movo на Rust загружен".to_string());
     let (show_call, set_show_call) = signal(false);
-    let (show_stickers, set_show_stickers) = signal(false);\n    let (show_auth, set_show_auth) = signal(false);\n    let (auth_mode, set_auth_mode) = signal("login".to_string());\n    let (auth_email, set_auth_email) = signal(String::new());\n    let (auth_name, set_auth_name) = signal(String::new());\n    let (auth_password, set_auth_password) = signal(String::new());\n    let (auth_token, set_auth_token) = signal(String::new());\n    let (auth_busy, set_auth_busy) = signal(false);\n    let (auth_message, set_auth_message) = signal(String::new());
+    let (show_stickers, set_show_stickers) = signal(false);
+    let (show_auth, set_show_auth) = signal(false);
+    let (auth_mode, set_auth_mode) = signal("login".to_string());
+    let (auth_email, set_auth_email) = signal(String::new());
+    let (auth_name, set_auth_name) = signal(String::new());
+    let (auth_password, set_auth_password) = signal(String::new());
+    let (auth_token, set_auth_token) = signal(String::new());
+    let (auth_busy, set_auth_busy) = signal(false);
+    let (auth_message, set_auth_message) = signal(String::new());
 
     let send_preview = move || {
         let text = draft.get().trim().to_string();
@@ -314,7 +324,8 @@ pub fn App() -> impl IntoView {
                     </section>
                 </div> }.into_any()
             } else { ().into_any() }}
-\n            <div class="toast" role="status">{move || notice.get()}</div>
+
+            <div class="toast" role="status">{move || notice.get()}</div>
 
             {move || if show_call.get() {
                 view! { <div class="modal-backdrop"><div class="modal-card">
