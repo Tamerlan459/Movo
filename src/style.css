@@ -178,3 +178,25 @@ button:active{transform:scale(.96)}
  .chat-area{height:100%}.toast{bottom:84px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+
+.auth-backdrop{z-index:40;overflow-y:auto}
+.auth-card{max-height:min(92dvh,760px);overflow-y:auto;text-align:left;width:min(420px,100%);padding:30px}
+.auth-brand-mark{width:54px;height:54px;border-radius:19px;background:var(--primary-container);color:var(--on-primary-container);display:grid;place-items:center;font-size:38px;font-weight:800;margin:0 auto 14px}
+.auth-card>.eyebrow,.auth-card>h2,.auth-description{text-align:center}
+.auth-card h2{margin:7px 0 8px}
+.auth-description{margin:0 auto 23px;max-width:300px}
+.auth-label{display:grid;gap:7px;font-size:12px;font-weight:650;color:var(--secondary);margin:13px 0}
+.auth-input{box-sizing:border-box;width:100%;height:48px;border:1px solid var(--outline-soft);border-radius:14px;background:var(--surface-container);color:inherit;padding:0 14px;font:inherit;font-size:14px;outline:none}
+.auth-input:focus{border-color:var(--primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary) 15%,transparent)}
+.auth-submit{width:100%;height:48px;margin-top:12px;font-weight:700}
+.auth-submit:disabled,.google-auth-button:disabled{opacity:.55;cursor:not-allowed}
+.auth-links{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:16px 0}
+.auth-links button{border:0;background:transparent;color:var(--primary);font-size:12px;font-weight:650;padding:6px 0}
+.auth-divider{display:flex;align-items:center;gap:12px;color:var(--secondary);font-size:11px;margin:18px 0}
+.auth-divider:before,.auth-divider:after{content:"";height:1px;background:var(--outline-soft);flex:1}
+.google-auth-button{width:100%;height:48px;border:1px solid var(--outline-soft);border-radius:100px;background:var(--surface);color:inherit;display:flex;align-items:center;justify-content:center;gap:11px;font-size:13px;font-weight:650}
+.google-g{font-size:18px;font-weight:800;color:#4285f4}
+.auth-feedback{font-size:12px;line-height:1.5;color:var(--success);text-align:center;min-height:16px;margin:13px 0 0;overflow-wrap:anywhere}
+.auth-config-warning{font-size:11px;line-height:1.5;text-align:center;color:#a56b20;background:color-mix(in srgb,#e9a23b 12%,var(--surface));border-radius:12px;padding:10px;margin:12px 0 0}
+@media(prefers-color-scheme:dark){.auth-input{background:#29262e;border-color:#49454f}.auth-config-warning{color:#f1c27b}}
