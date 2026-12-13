@@ -39,6 +39,28 @@ Every conversation/message request requires a valid session. Message reads and w
 Passwords must be 12-128 characters. Login failures use a generic response.
 Login attempts are throttled per normalized email over a 15-minute window.
 
+## Container deployment
+
+A production Dockerfile is provided at `server/Dockerfile`. Build with
+`server` as the Docker build context:
+
+```sh
+docker build -t movo-api ./server
+docker run --rm -p 8080:8080 \
+  -e DATABASE_URL="$DATABASE_URL" \
+  -e WEB_ORIGIN="https://tamerlan459.github.io" \
+  -e FRONTEND_URL="https://tamerlan459.github.io/Movo/" \
+  -e COOKIE_SECURE=true \
+  movo-api
+```
+
+Set production secrets in the hosting provider's secret manager, not in the
+command line or repository. Configure a managed PostgreSQL database and pass its
+connection URL as `DATABASE_URL`. The container listens on `0.0.0.0:8080`;
+the platform must route its public HTTPS endpoint to container port 8080.
+The API applies database migrations at startup. Configure the platform's
+health check to use `/healthz` (liveness) and `/readyz` (database readiness).
+
 ## Local development
 
 1. Install Rust and PostgreSQL.
