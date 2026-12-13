@@ -469,7 +469,7 @@ export default function App() {
           </>}
         </div>
         <div className="composer-wrap"><div className="composer">
-          <P2PFileTransfer userId={user.uid} chatId={active?.id ?? ''} otherId={otherMemberId ?? ''} otherName={active?.name ?? 'собеседник'} />
+          {user && <P2PFileTransfer userId={user.uid} chatId={active?.id ?? ''} otherId={otherMemberId ?? ''} otherName={active?.name ?? 'собеседник'} />}
           <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void sendMessage() }} placeholder={user && active ? 'Написать сообщение...' : 'Сначала войди и открой чат'} disabled={!user || !active} />
           <button className="icon-button" aria-label="Стикеры" onClick={() => setNotice('Стикеры добавим следующим этапом.')}><Smile /></button>
           <button className="icon-button" aria-label="Изображение" onClick={() => setNotice('Отправка изображений будет следующим этапом.')}><Image /></button>
