@@ -132,7 +132,7 @@ export default function App() {
       setMessages([])
       return
     }
-    const q = query(collection(db, 'chats', activeId, 'messages'), orderBy('createdAt', 'asc'))
+    const q = query(collection(db, 'chats', activeId, 'messages'))
     let alive = true
     let newestSnapshot = 0
     const unsubscribe = onSnapshot(q, async snapshot => {
@@ -151,6 +151,7 @@ export default function App() {
           }
           return { id: item.id, ...data, text: data.text ?? 'Старое незашифрованное сообщение' } as Message
         }))
+        decrypted.sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0))
         // Расшифровка может завершиться не по порядку. Не даём старому
         // snapshot перезаписать более свежий список сообщений.
         if (alive && snapshotVersion === newestSnapshot) setMessages(decrypted)
