@@ -36,6 +36,7 @@ export default function App() {
   const [newsPosts, setNewsPosts] = useState<Array<{ id: string; text: string; createdAt?: Timestamp }>>([])
   const [newsDraft, setNewsDraft] = useState('')
   const [publishingNews, setPublishingNews] = useState(false)
+  const [e2eeDeviceMatchesProfile, setE2eeDeviceMatchesProfile] = useState(true)
   const [activeId, setActiveId] = useState('')
   const [messages, setMessages] = useState<Message[]>([])
   const [activeOnline, setActiveOnline] = useState(false)
@@ -74,6 +75,13 @@ export default function App() {
       const identity = await getDeviceIdentity()
       const profileRef = doc(db, 'profiles', current.uid)
       const existing = await getDoc(profileRef)
+      const existingPublicKey = existing.exists() ? existing.data().e2eePublicKey : undefined
+      const savedPublicKey = typeof existingPublicKey === 'string' ? existingPublicKey : identity.publicKey
+      const deviceKeyMatchesProfile = savedPublicKey === identity.publicKey
+      setE2eeDeviceMatchesProfile(deviceKeyMatchesProfile)
+      if (!deviceKeyMatchesProfile) {
+        setNotice('Ключ этого устройства не совпадает с ключом аккаунта. Старые сообщения защищены, но отправка временно отключена. Открой Movo на устройстве, где переписка расшифровывается.')
+      }
       const savedNickname = existing.exists() ? (existing.data().username ?? current.displayName ?? 'Movo user') : (current.displayName ?? 'Movo user')
       setProfileNickname(savedNickname)
       await setDoc(profileRef, {
@@ -81,7 +89,7 @@ export default function App() {
         email: deleteField(),
         username: savedNickname,
         usernameLower: savedNickname.trim().toLowerCase(),
-        e2eePublicKey: identity.publicKey,
+        e2eePublicKey: savedPublicKey,
         displayName: current.displayName ?? 'Movo user',
         photoURL: current.photoURL ?? '',
         updatedAt: serverTimestamp(),
@@ -324,6 +332,10 @@ export default function App() {
   async function sendMessage() {
     const text = draft.trim()
     if (!text || !user || !activeId || !active) return
+    if (!e2eeDeviceMatchesProfile) {
+      setNotice('Отправка отключена: восстанови исходное устройство с ключом шифрования аккаунта.')
+      return
+    }
     try {
       const identity = await getDeviceIdentity()
       const publicKeys: Record<string, string> = {}
