@@ -362,6 +362,10 @@ export default function App() {
         lastMessage: '🔒 Зашифрованное сообщение',
         updatedAt: serverTimestamp(),
       })
+      batch.set(doc(db, 'messageRateLimits', user.uid), {
+        lastSentAt: serverTimestamp(),
+        nextAllowedAt: Date.now() + 1000,
+      })
       await batch.commit()
       // Очищаем только отправленный текст; новый ввод пользователя не трогаем.
       setDraft(current => current === text ? '' : current)
