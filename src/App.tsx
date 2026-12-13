@@ -10,8 +10,9 @@ import {
   MessageCircle, Users, Sparkles, X
 } from 'lucide-react'
 import { auth, db, googleProvider } from './firebase'
+import { decryptForUser, encryptForMembers, getDeviceIdentity } from './e2ee'
 
-type Message = { id: string; senderId: string; text: string; createdAt?: Timestamp }
+type Message = { id: string; senderId: string; text: string; ciphertext?: string; iv?: string; wrappedKeys?: Record<string, { iv: string; ciphertext: string }>; senderPublicKey?: string; createdAt?: Timestamp }
 type Chat = {
   id: string
   name: string
@@ -63,6 +64,7 @@ export default function App() {
   useEffect(() => onAuthStateChanged(auth, async current => {
     setUser(current)
     if (current) {
+      const identity = await getDeviceIdentity()
       const profileRef = doc(db, 'profiles', current.uid)
       const existing = await getDoc(profileRef)
       const savedNickname = existing.exists() ? (existing.data().username ?? current.displayName ?? 'Movo user') : (current.displayName ?? 'Movo user')
@@ -72,6 +74,7 @@ export default function App() {
         email: deleteField(),
         username: savedNickname,
         usernameLower: savedNickname.trim().toLowerCase(),
+        e2eePublicKey: identity.publicKey,
         displayName: current.displayName ?? 'Movo user',
         photoURL: current.photoURL ?? '',
         updatedAt: serverTimestamp(),
@@ -114,9 +117,28 @@ export default function App() {
       return
     }
     const q = query(collection(db, 'chats', activeId, 'messages'), orderBy('createdAt', 'asc'))
-    return onSnapshot(q, snapshot => {
-      setMessages(snapshot.docs.map(item => ({ id: item.id, ...item.data() } as Message)))
+    let alive = true
+    const unsubscribe = onSnapshot(q, async snapshot => {
+      try {
+        const identity = await getDeviceIdentity()
+        const decrypted = await Promise.all(snapshot.docs.map(async item => {
+          const data = item.data() as Omit<Message, 'id'>
+          if (data.ciphertext && data.iv && data.wrappedKeys && data.senderPublicKey) {
+            try {
+              const text = await decryptForUser(data as Required<Pick<Message, 'ciphertext' | 'iv' | 'wrappedKeys' | 'senderPublicKey'>>, user.uid, identity.privateKey)
+              return { id: item.id, ...data, text } as Message
+            } catch {
+              return { id: item.id, ...data, text: '🔒 Не удалось расшифровать на этом устройстве' } as Message
+            }
+          }
+          return { id: item.id, ...data, text: data.text ?? 'Старое незашифрованное сообщение' } as Message
+        }))
+        if (alive) setMessages(decrypted)
+      } catch (error) {
+        if (alive) setNotice('Ошибка ключа шифрования: ' + (error instanceof Error ? error.message : 'неизвестная ошибка'))
+      }
     }, error => setNotice('Ошибка загрузки сообщений: ' + error.message))
+    return () => { alive = false; unsubscribe() }
   }, [user, activeId])
 
   const active = chats.find(chat => chat.id === activeId)
@@ -208,18 +230,29 @@ export default function App() {
 
   async function sendMessage() {
     const text = draft.trim()
-    if (!text || !user || !activeId) return
+    if (!text || !user || !activeId || !active) return
     setDraft('')
     try {
+      const identity = await getDeviceIdentity()
+      const publicKeys: Record<string, string> = {}
+      for (const uid of active.members) {
+        const profile = await getDoc(doc(db, 'profiles', uid))
+        const key = profile.exists() ? profile.data().e2eePublicKey : undefined
+        if (typeof key !== 'string' || !key) {
+          throw new Error('Участнику чата нужно открыть Movo, чтобы создать ключ шифрования.')
+        }
+        publicKeys[uid] = key
+      }
+      const encrypted = await encryptForMembers(text, active.members, publicKeys, user.uid, identity.privateKey)
       const batch = writeBatch(db)
       const messageRef = doc(collection(db, 'chats', activeId, 'messages'))
       batch.set(messageRef, {
         senderId: user.uid,
-        text,
+        ...encrypted,
         createdAt: serverTimestamp(),
       })
       batch.update(doc(db, 'chats', activeId), {
-        lastMessage: text,
+        lastMessage: '🔒 Зашифрованное сообщение',
         updatedAt: serverTimestamp(),
       })
       await batch.commit()
@@ -227,9 +260,9 @@ export default function App() {
       setDraft(text)
       const code = (error as { code?: string }).code
       const detail = code === 'permission-denied'
-        ? 'Firebase запретил запись. Нужно опубликовать актуальные Firestore Rules в консоли Firebase.'
+        ? 'Правила Firestore ещё не обновлены для зашифрованных сообщений.'
         : error instanceof Error ? error.message : 'ошибка базы'
-      setNotice('Не удалось отправить сообщение: ' + detail)
+      setNotice('Не удалось отправить: ' + detail)
     }
   }
 
@@ -383,7 +416,7 @@ export default function App() {
             <div className="date-divider"><span>Сообщения</span></div>
             {messages.map(message => <div key={message.id} className={`message-line ${message.senderId === user.uid ? 'mine' : ''}`}><div className={`bubble ${message.senderId === user.uid ? 'my-bubble' : ''}`}><p>{message.text}</p><div className="bubble-meta"><time>{timeLabel(message.createdAt)}</time>{message.senderId === user.uid && <CheckCheck size={15} />}</div></div></div>)}
             {messages.length === 0 && <div className="empty-search">Начни разговор первым сообщением.</div>}
-            <div className="encryption-note"><Sparkles size={14} /> Сообщения синхронизируются через Firebase</div>
+            <div className="encryption-note"><Sparkles size={14} /> Сквозное шифрование AES-256-GCM · ECDH P-256</div>
           </>}
         </div>
         <div className="composer-wrap"><div className="composer">
