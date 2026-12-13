@@ -23,7 +23,7 @@ service cloud.firestore {
     function validProfile(userId) {
       return request.resource.data.keys().hasOnly([
           'uid', 'username', 'usernameLower', 'displayName', 'photoURL',
-          'e2eePublicKey', 'updatedAt', 'onlineUntil', 'lastSeenAt'
+          'e2eePublicKey', 'updatedAt'
         ])
         && request.resource.data.uid == userId
         && request.resource.data.username is string
@@ -38,9 +38,7 @@ service cloud.firestore {
         && request.resource.data.photoURL.size() <= 2048
         && request.resource.data.e2eePublicKey is string
         && request.resource.data.e2eePublicKey.size() == 88
-        && request.resource.data.updatedAt is timestamp
-        && (!('lastSeenAt' in request.resource.data)
-          || request.resource.data.lastSeenAt is timestamp);
+        && request.resource.data.updatedAt is timestamp;
     }
 
     match /profiles/{userId} {
@@ -56,12 +54,30 @@ service cloud.firestore {
         && request.resource.data.e2eePublicKey == resource.data.e2eePublicKey
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedAt'])
           || request.resource.data.updatedAt == request.time)
-        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSeenAt'])
-          || request.resource.data.lastSeenAt == request.time)
-        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['onlineUntil'])
-          || (request.resource.data.onlineUntil >= request.time.toMillis() - 120000
-            && request.resource.data.onlineUntil <= request.time.toMillis() + 120000));
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedAt'])
+          || request.resource.data.updatedAt == request.time);
       allow delete: if false;
+    }
+
+    match /presence/{userId} {
+      function sharesChat() {
+        let chatId = request.auth.uid < userId
+          ? request.auth.uid + '_' + userId
+          : userId + '_' + request.auth.uid;
+        return signedIn()
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members
+          && userId in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
+      }
+      allow read: if sharesChat();
+      allow create, update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['onlineUntil', 'lastSeenAt'])
+        && request.resource.data.onlineUntil is int
+        && request.resource.data.onlineUntil >= request.time.toMillis() - 120000
+        && request.resource.data.onlineUntil <= request.time.toMillis() + 120000
+        && request.resource.data.lastSeenAt == request.time;
+      allow delete: if signedIn() && request.auth.uid == userId;
     }
 
     match /chats/{chatId} {
@@ -212,7 +228,7 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
           'chatId', 'from', 'to', 'fileName', 'fileType', 'fileSize',
-          'status', 'offer', 'createdAt'
+          'status', 'offer', 'createdAt', 'expiresAt'
         ])
         && request.resource.data.from == request.auth.uid
         && request.resource.data.to is string
@@ -232,6 +248,9 @@ service cloud.firestore {
         && request.resource.data.offer.sdp is string
         && request.resource.data.offer.sdp.size() <= 12000
         && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is int
+        && request.resource.data.expiresAt >= request.time.toMillis() + 540000
+        && request.resource.data.expiresAt <= request.time.toMillis() + 660000
         && exists(/databases/$(database)/documents/chats/$(request.resource.data.chatId))
         && request.auth.uid in get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.members
         && request.resource.data.to in get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.members
@@ -268,7 +287,10 @@ service cloud.firestore {
           && request.resource.data.candidate.candidate is string
           && request.resource.data.candidate.candidate.size() <= 4096
           && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if signedIn()
+          && (get(/databases/$(database)/documents/p2pSessions/$(sessionId)).data.from == request.auth.uid
+            || get(/databases/$(database)/documents/p2pSessions/$(sessionId)).data.to == request.auth.uid);
       }
 
       match /answerCandidates/{candidateId} {
@@ -282,7 +304,10 @@ service cloud.firestore {
           && request.resource.data.candidate.candidate is string
           && request.resource.data.candidate.candidate.size() <= 4096
           && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if signedIn()
+          && (get(/databases/$(database)/documents/p2pSessions/$(sessionId)).data.from == request.auth.uid
+            || get(/databases/$(database)/documents/p2pSessions/$(sessionId)).data.to == request.auth.uid);
       }
     }
 
