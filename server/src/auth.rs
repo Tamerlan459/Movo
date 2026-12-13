@@ -167,7 +167,7 @@ async fn create_session(pool: &PgPool, user_id: Uuid) -> Result<String, ApiError
 }
 
 fn session_cookie(token: &str, secure: bool) -> String {
-    let secure_flag = if secure { "; Secure" } else { "" };
+    let secure_flag = if secure { "; Secure; Partitioned" } else { "" };
     let same_site = if secure { "None" } else { "Lax" };
     format!(
         "{SESSION_COOKIE}={token}; Path=/; Max-Age={}; HttpOnly; SameSite={same_site}{secure_flag}",
