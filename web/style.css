@@ -1,0 +1,10 @@
+:root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #24212b; background: #f7f5fb; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+.shell { display: grid; min-height: 100vh; place-items: center; padding: 24px; }
+.welcome { width: min(100%, 460px); padding: 42px 32px; border: 1px solid #e8e2f0; border-radius: 28px; background: white; box-shadow: 0 20px 70px #38275c12; }
+.brand { color: #7653c5; font-size: 20px; font-weight: 800; letter-spacing: -.04em; }
+h1 { margin: 34px 0 12px; font-size: clamp(30px, 7vw, 42px); line-height: 1.08; letter-spacing: -.045em; }
+p { color: #77717f; line-height: 1.6; }
+.google-login { width: 100%; margin: 24px 0 14px; padding: 14px; border: 0; border-radius: 14px; background: #eeeaf5; color: #77717f; font: inherit; }
+small { color: #918b99; }
