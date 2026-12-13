@@ -372,7 +372,7 @@ export default function App() {
     } catch (error) {
       const code = (error as { code?: string }).code
       const detail = code === 'permission-denied'
-        ? 'Правила Firestore ещё не обновлены для зашифрованных сообщений.'
+        ? 'Подожди секунду перед следующим сообщением или проверь доступ к чату.'
         : error instanceof Error ? error.message : 'ошибка базы'
       setNotice('Не удалось отправить: ' + detail)
     }
