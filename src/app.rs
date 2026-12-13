@@ -20,7 +20,7 @@ pub fn App() -> impl IntoView {
         <main class="app-shell">
             <header class="topbar">
                 <a class="brand" href="#" aria-label="Movo home">
-                    <span class="brand-mark">"m"</span>
+                    <span class="brand-mark"><span class="material-symbols-rounded">forum</span></span>
                     <span class="brand-name">"movo"</span>
                     <span class="brand-beta">"RUST ENGINE"</span>
                 </a>
@@ -37,31 +37,31 @@ pub fn App() -> impl IntoView {
                             <p class="eyebrow">"ТВОЁ ПРОСТРАНСТВО"</p>
                             <h1>"Общение"</h1>
                         </div>
-                        <button class="icon-button" aria-label="Создать чат">"+" </button>
+                        <button class="icon-button" aria-label="Создать чат"><span class="material-symbols-rounded">edit_square</span></button>
                     </div>
 
                     <div class="search-box">
-                        <span>"⌕"</span>
+                        <span class="material-symbols-rounded">search</span>
                         <input placeholder="Поиск по Movo" />
                         <kbd>"/"</kbd>
                     </div>
 
                     <nav class="main-nav" aria-label="Разделы Movo">
                         <button class:nav-active=move || active_tab.get() == "Сообщения" on:click=move |_| set_active_tab.set("Сообщения")>
-                            <span class="nav-icon">"▤"</span><span>"Сообщения"</span><span class="nav-count">"3"</span>
+                            <span class="nav-icon material-symbols-rounded">chat_bubble</span><span>"Сообщения"</span><span class="nav-count">"3"</span>
                         </button>
                         <button class:nav-active=move || active_tab.get() == "Контакты" on:click=move |_| set_active_tab.set("Контакты")>
-                            <span class="nav-icon">"♧"</span><span>"Контакты"</span>
+                            <span class="nav-icon material-symbols-rounded">group</span><span>"Контакты"</span>
                         </button>
                         <button class:nav-active=move || active_tab.get() == "Стикеры" on:click=move |_| { set_active_tab.set("Стикеры"); set_show_stickers.set(true); }>
-                            <span class="nav-icon">"✳"</span><span>"Стикеры"</span>
+                            <span class="nav-icon material-symbols-rounded">mood</span><span>"Стикеры"</span>
                         </button>
                         <button class:nav-active=move || active_tab.get() == "Звонки" on:click=move |_| { set_active_tab.set("Звонки"); set_show_call.set(true); }>
-                            <span class="nav-icon">"◉"</span><span>"Звонки"</span>
+                            <span class="nav-icon material-symbols-rounded">call</span><span>"Звонки"</span>
                         </button>
                     </nav>
 
-                    <div class="list-label"><span>"НЕДАВНИЕ"</span><button class="subtle-button">"•••"</button></div>
+                    <div class="list-label"><span>"НЕДАВНИЕ"</span><button class="subtle-button" aria-label="Дополнительно"><span class="material-symbols-rounded">more_horiz</span></button></div>
                     <button class="chat-preview selected">
                         <span class="chat-avatar avatar-lilac">"M"</span>
                         <span class="chat-preview-copy"><strong>"Movo команда"</strong><small>"Добро пожаловать в новый движок"</small></span>
@@ -93,15 +93,15 @@ pub fn App() -> impl IntoView {
                             <div><h2>"Movo команда"</h2><p><span class="online-indicator"></span>" Новый интерфейс"</p></div>
                         </div>
                         <div class="chat-tools">
-                            <button class="tool-button" title="Аудиозвонок" on:click=move |_| set_show_call.set(true)>"☎"</button>
-                            <button class="tool-button" title="Видеозвонок" on:click=move |_| set_show_call.set(true)>"▣"</button>
-                            <button class="tool-button" title="Информация">"ⓘ"</button>
+                            <button class="tool-button" title="Аудиозвонок" aria-label="Аудиозвонок" on:click=move |_| set_show_call.set(true)><span class="material-symbols-rounded">call</span></button>
+                            <button class="tool-button" title="Видеозвонок" aria-label="Видеозвонок" on:click=move |_| set_show_call.set(true)><span class="material-symbols-rounded">videocam</span></button>
+                            <button class="tool-button" title="Информация" aria-label="Информация"><span class="material-symbols-rounded">info</span></button>
                         </div>
                     </header>
 
                     <div class="message-scroll">
                         <div class="date-divider"><span>"13 декабря 2026"</span></div>
-                        <div class="system-note"><span class="lock-symbol">"⌑"</span>" Это новый интерфейс Movo. Сервер и синхронизация ещё не подключены."</div>
+                        <div class="system-note"><span class="lock-symbol material-symbols-rounded">info</span>" Это новый интерфейс Movo. Сервер и синхронизация ещё не подключены."</div>
                         <div class="message-row">
                             <span class="chat-avatar avatar-lilac tiny">"M"</span>
                             <div class="message-content">
@@ -120,9 +120,9 @@ pub fn App() -> impl IntoView {
 
                     <div class="composer-wrap">
                         <div class="composer-tools">
-                            <button class="composer-tool" title="Стикеры" on:click=move |_| set_show_stickers.update(|v| *v = !*v)>"✳"</button>
-                            <button class="composer-tool" title="Прикрепить файл" on:click=move |_| set_notice.set("Загрузка файлов подключится через защищённое хранилище.".to_string())>"＋"</button>
-                            <button class="composer-tool" title="Голосовое сообщение" on:click=move |_| set_notice.set("Запись голосовых появится после подключения медиамодуля.".to_string())>"♩"</button>
+                            <button class="composer-tool" title="Стикеры" aria-label="Стикеры" on:click=move |_| set_show_stickers.update(|v| *v = !*v)><span class="material-symbols-rounded">mood</span></button>
+                            <button class="composer-tool" title="Прикрепить файл" aria-label="Прикрепить файл" on:click=move |_| set_notice.set("Загрузка файлов подключится через защищённое хранилище.".to_string())><span class="material-symbols-rounded">attach_file</span></button>
+                            <button class="composer-tool" title="Голосовое сообщение" aria-label="Голосовое сообщение" on:click=move |_| set_notice.set("Запись голосовых появится после подключения медиамодуля.".to_string())><span class="material-symbols-rounded">mic</span></button>
                         </div>
                         <div class="composer">
                             <input
@@ -131,7 +131,7 @@ pub fn App() -> impl IntoView {
                                 on:keydown=move |ev| if ev.key() == "Enter" { send_preview(); }
                                 placeholder="Написать сообщение..."
                             />
-                            <button class="send-button" on:click=move |_| send_preview() aria-label="Отправить">"↑"</button>
+                            <button class="send-button" on:click=move |_| send_preview() aria-label="Отправить"><span class="material-symbols-rounded">send</span></button>
                         </div>
                         <div class="composer-hint"><span>"Сообщения будут защищены сквозным шифрованием"</span><span>"ENTER ↵"</span></div>
                     </div>
@@ -147,19 +147,27 @@ pub fn App() -> impl IntoView {
                         <div><strong>"E2EE"</strong><small>"защита"</small></div>
                     </div>
                     <div class="detail-section"><h4>"ВОЗМОЖНОСТИ"</h4>
-                        <div class="feature-line"><span>"⌁"</span><div><strong>"Сквозное шифрование"</strong><small>"MLS будет подключён на серверном этапе"</small></div></div>
-                        <div class="feature-line"><span>"◉"</span><div><strong>"Аудио и видео"</strong><small>"WebRTC модуль запланирован"</small></div></div>
-                        <div class="feature-line"><span>"▧"</span><div><strong>"Медиа и стикеры"</strong><small>"Защищённое хранилище запланировано"</small></div></div>
+                        <div class="feature-line"><span class="material-symbols-rounded">encrypted</span><div><strong>"Сквозное шифрование"</strong><small>"MLS будет подключён на серверном этапе"</small></div></div>
+                        <div class="feature-line"><span class="material-symbols-rounded">videocam</span><div><strong>"Аудио и видео"</strong><small>"WebRTC модуль запланирован"</small></div></div>
+                        <div class="feature-line"><span class="material-symbols-rounded">perm_media</span><div><strong>"Медиа и стикеры"</strong><small>"Защищённое хранилище запланировано"</small></div></div>
                     </div>
                     <div class="build-card"><span class="build-indicator"></span><div><strong>"Rust engine"</strong><small>"Frontend scaffold · v0.2"</small></div></div>
                 </aside>
             </section>
 
+
+            <nav class="mobile-nav" aria-label="Мобильная навигация">
+                <button class:mobile-nav-active=move || active_tab.get() == "Сообщения" on:click=move |_| set_active_tab.set("Сообщения")><span class="material-symbols-rounded">chat_bubble</span><small>Чаты</small></button>
+                <button class:mobile-nav-active=move || active_tab.get() == "Контакты" on:click=move |_| set_active_tab.set("Контакты")><span class="material-symbols-rounded">group</span><small>Контакты</small></button>
+                <button class:mobile-nav-active=move || active_tab.get() == "Стикеры" on:click=move |_| { set_active_tab.set("Стикеры"); set_show_stickers.set(true); }><span class="material-symbols-rounded">mood</span><small>Стикеры</small></button>
+                <button class:mobile-nav-active=move || active_tab.get() == "Звонки" on:click=move |_| { set_active_tab.set("Звонки"); set_show_call.set(true); }><span class="material-symbols-rounded">call</span><small>Звонки</small></button>
+            </nav>
+
             <div class="toast" role="status">{move || notice.get()}</div>
 
             {move || if show_call.get() {
                 view! { <div class="modal-backdrop"><div class="modal-card">
-                    <button class="modal-close" on:click=move |_| set_show_call.set(false)>"×"</button>
+                    <button class="modal-close" aria-label="Закрыть" on:click=move |_| set_show_call.set(false)><span class="material-symbols-rounded">close</span></button>
                     <div class="call-orb">"m"</div><p class="eyebrow">"MOVO CALL"</p><h2>"Звонки скоро появятся"</h2>
                     <p class="muted">"Подключим WebRTC, TURN и сквозное шифрование медиапотока. Пока это только интерфейс."</p>
                     <button class="primary-button" on:click=move |_| set_show_call.set(false)>"Понятно"</button>
@@ -168,7 +176,7 @@ pub fn App() -> impl IntoView {
 
             {move || if show_stickers.get() {
                 view! { <div class="sticker-popover">
-                    <div class="sticker-head"><strong>"Стикеры"</strong><button class="subtle-button" on:click=move |_| set_show_stickers.set(false)>"×"</button></div>
+                    <div class="sticker-head"><strong>"Стикеры"</strong><button class="subtle-button" aria-label="Закрыть" on:click=move |_| set_show_stickers.set(false)><span class="material-symbols-rounded">close</span></button></div>
                     <div class="sticker-grid"><button>"🐝"</button><button>"🦊"</button><button>"🐸"</button><button>"🌙"</button><button>"🪐"</button><button>"🫧"</button></div>
                     <small>"Демо-панель. Свои наборы добавим позже."</small>
                 </div> }.into_any()
