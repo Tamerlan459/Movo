@@ -205,6 +205,22 @@ export default function App() {
     }
   }
 
+  if (!user) {
+    return (
+      <main className="auth-wall">
+        <div className="auth-wall-card">
+          <div className="auth-wall-logo"><MessageCircle size={27} fill="currentColor" /></div>
+          <span className="auth-wall-brand">movo <small>BETA</small></span>
+          <div className="auth-wall-orb"><Sparkles size={30} /></div>
+          <h1>Общение ближе.</h1>
+          <p>Войди через Google, чтобы пользоваться Movo. Гостевого доступа нет.</p>
+          <button className="auth-wall-button" onClick={() => void login()}><span>G</span> Продолжить с Google</button>
+          <small className="auth-wall-foot">Защищённый вход · Без гостевых аккаунтов</small>
+        </div>
+      </main>
+    )
+  }
+
   return (
     <main className="app-shell">
       <aside className={`sidebar ${mobileChat ? 'hide-mobile' : ''}`}>
@@ -226,10 +242,10 @@ export default function App() {
         </div>
         <div className="sidebar-footer">
           <button className="profile-button" onClick={() => setShowProfile(!showProfile)}>
-            <div className="avatar self-avatar">{user?.displayName?.[0] ?? 'M'}</div>
-            <div className="profile-copy"><strong>{user?.displayName ?? 'Гость Movo'}</strong><span>{user ? '@' + (profileNickname || user.displayName || 'movo-user') : 'Не выполнен вход'}</span></div><MoreHorizontal size={19} />
+            <div className="avatar self-avatar">{user.displayName?.[0] ?? profileNickname?.[0] ?? 'M'}</div>
+            <div className="profile-copy"><strong>{user.displayName ?? profileNickname}</strong><span>{'@' + (profileNickname || user.displayName || 'movo-user')}</span></div><MoreHorizontal size={19} />
           </button>
-          {showProfile && <div className="profile-menu">{user ? <button onClick={logout}><LogOut size={16} /> Выйти</button> : <button onClick={login}><Sparkles size={16} /> Войти через Google</button>}<button onClick={() => { setDialogValue(profileNickname || user?.displayName || ''); setDialog('nickname'); setShowProfile(false) }}><Settings size={16} /> Настройки</button></div>}
+          {showProfile && <div className="profile-menu"><button onClick={logout}><LogOut size={16} /> Выйти</button><button onClick={() => { setDialogValue(profileNickname || user?.displayName || ''); setDialog('nickname'); setShowProfile(false) }}><Settings size={16} /> Настройки</button></div>}
         </div>
       </aside>
 
