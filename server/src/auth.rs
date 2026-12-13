@@ -16,12 +16,14 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
+use lettre::{message::Mailbox, transport::smtp::authentication::Credentials, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
 use crate::AppState;
 
 const SESSION_COOKIE: &str = "movo_session";
 const SESSION_DAYS: i64 = 30;
 const MAX_LOGIN_ATTEMPTS: i64 = 10;
+const RESET_TOKEN_MINUTES: i64 = 30;
 
 #[derive(Deserialize)]
 struct RegisterRequest {
@@ -61,6 +63,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/auth/register", post(register))
         .route("/v1/auth/login", post(login))
+        .route("/v1/auth/password/forgot", post(forgot_password))
+        .route("/v1/auth/password/reset", post(reset_password))
         .route("/v1/auth/logout", post(logout))
         .route("/v1/auth/me", get(me))
         .route("/v1/auth/google", get(google_start))
@@ -410,6 +414,234 @@ async fn login(
     .into_response();
     set_cookie(&mut response, session_cookie(&token, state.cookie_secure))?;
     Ok(response)
+}
+
+
+#[derive(Deserialize)]
+struct ForgotPasswordRequest {
+    email: String,
+}
+
+#[derive(Deserialize)]
+struct ResetPasswordRequest {
+    token: String,
+    new_password: String,
+}
+
+#[derive(Serialize)]
+struct GenericAccepted {
+    message: &'static str,
+}
+
+async fn send_password_reset_email(
+    state: &AppState,
+    recipient: &str,
+    token: &str,
+) -> Result<(), String> {
+    let (Some(host), Some(username), Some(password), Some(from), Some(port)) = (
+        state.smtp_host.as_deref(),
+        state.smtp_username.as_deref(),
+        state.smtp_password.as_deref(),
+        state.smtp_from.as_deref(),
+        state.smtp_port,
+    ) else {
+        return Err("SMTP is not configured".to_owned());
+    };
+
+    let mut link = url::Url::parse(&state.frontend_url)
+        .map_err(|_| "invalid frontend URL".to_owned())?;
+    link.query_pairs_mut().append_pair("reset_token", token);
+
+    let from: Mailbox = from.parse().map_err(|_| "invalid SMTP_FROM".to_owned())?;
+    let to: Mailbox = recipient.parse().map_err(|_| "invalid recipient address".to_owned())?;
+    let email = Message::builder()
+        .from(from)
+        .to(to)
+        .subject("Сброс пароля Movo")
+        .body(format!(
+            "Получен запрос на сброс пароля Movo.\n\nОткройте ссылку в течение 30 минут:\n{}\n\nЕсли вы не запрашивали сброс, просто проигнорируйте это письмо.",
+            link
+        ))
+        .map_err(|error| error.to_string())?;
+
+    let mailer = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host)
+        .map_err(|error| error.to_string())?
+        .port(port)
+        .credentials(Credentials::new(username.to_owned(), password.to_owned()))
+        .build();
+    mailer.send(email).await.map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+async fn forgot_password(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<ForgotPasswordRequest>,
+) -> Result<(StatusCode, Json<GenericAccepted>), ApiError> {
+    require_same_origin(&headers, &state)?;
+    let email = normalize_email(&payload.email)?;
+
+    let email_hash = Sha256::digest(email.as_bytes()).to_vec();
+    let allowed = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO password_reset_limits (identifier_hash, window_started_at, attempts)
+         VALUES ($1, NOW(), 1)
+         ON CONFLICT (identifier_hash) DO UPDATE SET
+           attempts = CASE
+             WHEN password_reset_limits.window_started_at < NOW() - INTERVAL '15 minutes' THEN 1
+             ELSE password_reset_limits.attempts + 1
+           END,
+           window_started_at = CASE
+             WHEN password_reset_limits.window_started_at < NOW() - INTERVAL '15 minutes' THEN NOW()
+             ELSE password_reset_limits.window_started_at
+           END
+         RETURNING attempts"
+    )
+    .bind(email_hash)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "password reset rate limit failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })? <= 3;
+
+    if allowed {
+        let account = sqlx::query_as::<_, (Uuid, String)>(
+            "SELECT u.id, u.email FROM users u
+             JOIN password_credentials p ON p.user_id = u.id
+             WHERE u.email = $1"
+        )
+        .bind(&email)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "password reset account lookup failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+        })?;
+
+        if let Some((user_id, recipient)) = account {
+            let mut random = [0_u8; 32];
+            OsRng.fill_bytes(&mut random);
+            let token = URL_SAFE_NO_PAD.encode(random);
+            let token_hash = hash_token(&token);
+            sqlx::query(
+                "UPDATE password_reset_tokens SET used_at = NOW()
+                 WHERE user_id = $1 AND used_at IS NULL"
+            )
+            .bind(user_id)
+            .execute(&state.db)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "old reset token revocation failed");
+                json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+            })?;
+
+            sqlx::query(
+                "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+                 VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 minute'))"
+            )
+            .bind(user_id)
+            .bind(token_hash.clone())
+            .bind(RESET_TOKEN_MINUTES as f64)
+            .execute(&state.db)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "reset token creation failed");
+                json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+            })?;
+
+            if let Err(error) = send_password_reset_email(&state, &recipient, &token).await {
+                tracing::error!(%error, "password reset email delivery failed");
+                let _ = sqlx::query(
+                    "UPDATE password_reset_tokens SET used_at = NOW()
+                     WHERE token_hash = $1 AND used_at IS NULL"
+                )
+                .bind(token_hash)
+                .execute(&state.db)
+                .await;
+            }
+        }
+    }
+
+    Ok((StatusCode::ACCEPTED, Json(GenericAccepted {
+        message: "Если аккаунт существует, письмо для сброса пароля будет отправлено."
+    })))
+}
+
+async fn reset_password(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<ResetPasswordRequest>,
+) -> Result<StatusCode, ApiError> {
+    require_same_origin(&headers, &state)?;
+    validate_password(&payload.new_password)?;
+    if payload.token.len() < 32 || payload.token.len() > 128 {
+        return Err(json_error(StatusCode::BAD_REQUEST, "invalid_or_expired_reset_token"));
+    }
+
+    let new_hash = hash_password(payload.new_password).await?;
+    let token_hash = hash_token(&payload.token);
+    let mut tx = state.db.begin().await.map_err(|error| {
+        tracing::error!(%error, "password reset transaction failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    let user_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT user_id FROM password_reset_tokens
+         WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()
+         FOR UPDATE"
+    )
+    .bind(&token_hash)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "reset token lookup failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?
+    .ok_or_else(|| json_error(StatusCode::BAD_REQUEST, "invalid_or_expired_reset_token"))?;
+
+    sqlx::query(
+        "UPDATE password_credentials SET password_hash = $1, changed_at = NOW()
+         WHERE user_id = $2"
+    )
+    .bind(new_hash)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "password update failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    sqlx::query(
+        "UPDATE password_reset_tokens SET used_at = NOW()
+         WHERE user_id = $1 AND used_at IS NULL"
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "reset token consumption failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    sqlx::query(
+        "UPDATE user_sessions SET revoked_at = NOW()
+         WHERE user_id = $1 AND revoked_at IS NULL"
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "session revocation after password reset failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    tx.commit().await.map_err(|error| {
+        tracing::error!(%error, "password reset commit failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn me(
