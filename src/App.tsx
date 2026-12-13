@@ -288,7 +288,7 @@ export default function App() {
     try {
       await setDoc(doc(collection(db, 'officialNews')), {
         authorId: user.uid,
-        authorName: 'Nova',
+        authorName: 'Mova',
         text,
         createdAt: serverTimestamp(),
       })
@@ -464,7 +464,7 @@ export default function App() {
         <div className="search-box"><Search size={18} /><input value={queryText} onChange={e => setQueryText(e.target.value)} placeholder="Поиск чатов" /><kbd>⌘ K</kbd></div>
         <button className={`news-channel-row ${activeNews ? 'selected' : ''}`} onClick={() => { setActiveNews(true); setActiveId(''); setMobileChat(true) }}>
           <span className="news-channel-avatar"><MessageCircle size={20} /><Check size={12} className="news-verified-check" /></span>
-          <span className="news-channel-copy"><strong>Новости <Check size={13} /></strong><small>Официальный канал Nova</small></span>
+          <span className="news-channel-copy"><strong>Новости <Check size={13} /></strong><small>Официальный канал Mova</small></span>
         </button>
         <div className="section-heading"><span>СООБЩЕНИЯ</span><button className="icon-button small" onClick={openNewChat} aria-label="Новый чат"><Plus size={18} /></button></div>
         <div className="chat-list">
@@ -488,13 +488,13 @@ export default function App() {
       <section className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
         <header className="conversation-header">
           <button className="icon-button back-button" onClick={() => setMobileChat(false)} aria-label="Назад"><ArrowLeft /></button>
-          {activeNews ? <><div className="news-channel-avatar news-header-avatar"><MessageCircle size={20} /><Check size={12} className="news-verified-check" /></div><div className="header-person"><strong>Новости <span className="verified-inline"><Check size={13} /></span></strong><span className="news-subtitle">Официальный канал Nova</span></div></> : active && <><div className="avatar header-avatar" style={{ background: active.color }}>{active.avatar}</div><div className="header-person"><strong>{active.name}</strong><span className={activeOnline ? 'presence-online' : 'presence-offline'}><i />{activeOnline ? 'В сети' : 'Не в сети'}</span></div></>}
+          {activeNews ? <><div className="news-channel-avatar news-header-avatar"><MessageCircle size={20} /><Check size={12} className="news-verified-check" /></div><div className="header-person"><strong>Новости <span className="verified-inline"><Check size={13} /></span></strong><span className="news-subtitle">Официальный канал Mova</span></div></> : active && <><div className="avatar header-avatar" style={{ background: active.color }}>{active.avatar}</div><div className="header-person"><strong>{active.name}</strong><span className={activeOnline ? 'presence-online' : 'presence-offline'}><i />{activeOnline ? 'В сети' : 'Не в сети'}</span></div></>}
           <div className="header-actions"><button className="icon-button" aria-label="Аудиозвонок" onClick={() => setNotice('Звонки подключим позже.')}><Phone /></button><button className="icon-button" aria-label="Видеозвонок" onClick={() => setNotice('Видеозвонки подключим позже.')}><Video /></button><button className="icon-button" aria-label="Ещё"><MoreHorizontal /></button></div>
         </header>
         <div className="message-area">
           {!user ? <div className="empty-search">Войди через Google, чтобы пользоваться Movo.</div> : activeNews ? <div className="news-feed">
-            <div className="news-welcome"><span className="news-channel-avatar"><MessageCircle size={23} /><Check size={13} className="news-verified-check" /></span><strong>Новости Movo</strong><span className="verified-pill"><Check size={12} /> Официально</span><p>Объявления и обновления от менеджера Nova.</p></div>
-            {newsPosts.map(post => <article className="news-post" key={post.id}><div className="news-post-author"><span className="news-mini-avatar"><MessageCircle size={14} /></span><strong>Nova <span className="verified-inline"><Check size={12} /></span></strong><small>{timeLabel(post.createdAt)}</small></div><p>{post.text}</p></article>)}
+            <div className="news-welcome"><span className="news-channel-avatar"><MessageCircle size={23} /><Check size={13} className="news-verified-check" /></span><strong>Новости Movo</strong><span className="verified-pill"><Check size={12} /> Официально</span><p>Объявления и обновления от менеджера Mova.</p></div>
+            {newsPosts.map(post => <article className="news-post" key={post.id}><div className="news-post-author"><span className="news-mini-avatar"><MessageCircle size={14} /></span><strong>Mova <span className="verified-inline"><Check size={12} /></span></strong><small>{timeLabel(post.createdAt)}</small></div><p>{post.text}</p></article>)}
             {newsPosts.length === 0 && <div className="empty-search">Пока новостей нет. Здесь появятся официальные объявления.</div>}
           </div> : !active ? <div className="empty-search">У тебя пока нет чатов. Нажми + и введи ник собеседника.</div> : <>
             <div className="date-divider"><span>Сообщения</span></div>
