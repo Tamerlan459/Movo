@@ -35,6 +35,7 @@ export default function App() {
   const [activeNews, setActiveNews] = useState(false)
   const [newsPosts, setNewsPosts] = useState<Array<{ id: string; text: string; createdAt?: Timestamp }>>([])
   const [newsDraft, setNewsDraft] = useState('')
+  const [publishingNews, setPublishingNews] = useState(false)
   const [activeId, setActiveId] = useState('')
   const [messages, setMessages] = useState<Message[]>([])
   const [activeOnline, setActiveOnline] = useState(false)
@@ -95,8 +96,10 @@ export default function App() {
 
   useEffect(() => {
     if (!user) { setNewsPosts([]); return }
-    return onSnapshot(query(collection(db, 'officialNews'), orderBy('createdAt', 'desc')), snapshot => {
-      setNewsPosts(snapshot.docs.map(item => ({ id: item.id, text: String(item.data().text ?? ''), createdAt: item.data().createdAt as Timestamp | undefined })))
+    return onSnapshot(collection(db, 'officialNews'), snapshot => {
+      const posts = snapshot.docs.map(item => ({ id: item.id, text: String(item.data().text ?? ''), createdAt: item.data().createdAt as Timestamp | undefined }))
+      posts.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0))
+      setNewsPosts(posts)
     }, error => setNotice('Ошибка загрузки новостей: ' + error.message))
   }, [user])
 
@@ -289,11 +292,12 @@ export default function App() {
 
   async function publishNews() {
     const text = newsDraft.trim()
-    if (!text || !user || user.uid !== '2TygVIVLwAO38ENxWSz5nnNHLdT2') return
+    if (!text || !user || publishingNews || user.uid !== '2TygVIVLwAO38ENxWSz5nnNHLdT2') return
+    setPublishingNews(true)
     try {
       await setDoc(doc(collection(db, 'officialNews')), {
         authorId: user.uid,
-        authorName: 'Mova',
+        authorName: 'Movo',
         text,
         createdAt: serverTimestamp(),
       })
@@ -301,6 +305,8 @@ export default function App() {
       setNotice('Официальная новость опубликована.')
     } catch (error) {
       setNotice('Не удалось опубликовать новость: ' + (error instanceof Error ? error.message : 'ошибка базы'))
+    } finally {
+      setPublishingNews(false)
     }
   }
 
@@ -469,7 +475,7 @@ export default function App() {
         <div className="search-box"><Search size={18} /><input value={queryText} onChange={e => setQueryText(e.target.value)} placeholder="Поиск чатов" /><kbd>⌘ K</kbd></div>
         <button className={`news-channel-row ${activeNews ? 'selected' : ''}`} onClick={() => { setActiveNews(true); setActiveId(''); setMobileChat(true) }}>
           <span className="news-channel-avatar"><MessageCircle size={20} /><Check size={12} className="news-verified-check" /></span>
-          <span className="news-channel-copy"><strong>Новости <Check size={13} /></strong><small>Официальный канал Mova</small></span>
+          <span className="news-channel-copy"><strong>Новости <Check size={13} /></strong><small>Официальный канал Movo</small></span>
         </button>
         <div className="section-heading"><span>СООБЩЕНИЯ</span><button className="icon-button small" onClick={openNewChat} aria-label="Новый чат"><Plus size={18} /></button></div>
         <div className="chat-list">
@@ -498,8 +504,8 @@ export default function App() {
         </header>
         <div className="message-area">
           {!user ? <div className="empty-search">Войди через Google, чтобы пользоваться Movo.</div> : activeNews ? <div className="news-feed">
-            <div className="news-welcome"><span className="news-channel-avatar"><MessageCircle size={23} /><Check size={13} className="news-verified-check" /></span><strong>Новости Movo</strong><span className="verified-pill"><Check size={12} /> Официально</span><p>Объявления и обновления от менеджера Mova.</p></div>
-            {newsPosts.map(post => <article className="news-post" key={post.id}><div className="news-post-author"><span className="news-mini-avatar"><MessageCircle size={14} /></span><strong>Mova <span className="verified-inline"><Check size={12} /></span></strong><small>{timeLabel(post.createdAt)}</small></div><p>{post.text}</p></article>)}
+            <div className="news-welcome"><span className="news-channel-avatar"><MessageCircle size={23} /><Check size={13} className="news-verified-check" /></span><strong>Новости Movo</strong><span className="verified-pill"><Check size={12} /> Официально</span><p>Объявления и обновления от менеджера Movo.</p></div>
+            {newsPosts.map(post => <article className="news-post" key={post.id}><div className="news-post-author"><span className="news-mini-avatar"><MessageCircle size={14} /></span><strong>Movo <span className="verified-inline"><Check size={12} /></span></strong><small>{timeLabel(post.createdAt)}</small></div><p>{post.text}</p></article>)}
             {newsPosts.length === 0 && <div className="empty-search">Пока новостей нет. Здесь появятся официальные объявления.</div>}
           </div> : !active ? <div className="empty-search">У тебя пока нет чатов. Нажми + и введи ник собеседника.</div> : <>
             <div className="date-divider"><span>Сообщения</span></div>
@@ -508,7 +514,7 @@ export default function App() {
             <div className="encryption-note"><Sparkles size={14} /> Сквозное шифрование AES-256-GCM · ECDH P-256</div>
           </>}
         </div>
-        {activeNews && user?.uid === '2TygVIVLwAO38ENxWSz5nnNHLdT2' ? <div className="news-composer-wrap"><textarea value={newsDraft} onChange={e => setNewsDraft(e.target.value)} placeholder="Написать официальную новость…" maxLength={4000} /><button className="send-button" disabled={!newsDraft.trim()} onClick={() => void publishNews()} aria-label="Опубликовать новость"><Send size={18} /></button></div> : !activeNews && <div className="composer-wrap"><div className="composer">
+        {activeNews && user?.uid === '2TygVIVLwAO38ENxWSz5nnNHLdT2' ? <div className="news-composer-wrap"><textarea value={newsDraft} onChange={e => setNewsDraft(e.target.value)} placeholder="Написать официальную новость…" maxLength={4000} /><button className="send-button" disabled={!newsDraft.trim() || publishingNews} onClick={() => void publishNews()} aria-label="Опубликовать новость">{publishingNews ? '…' : <Send size={18} />}</button></div> : !activeNews && <div className="composer-wrap"><div className="composer">
           {user && <P2PFileTransfer userId={user.uid} chatId={active?.id ?? ''} otherId={otherMemberId ?? ''} otherName={active?.name ?? 'собеседник'} />}
           <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void sendMessage() }} placeholder={user && active ? 'Написать сообщение...' : 'Сначала войди и открой чат'} disabled={!user || !active} />
           <button className="icon-button" aria-label="Стикеры" onClick={() => setNotice('Стикеры добавим следующим этапом.')}><Smile /></button>
