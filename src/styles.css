@@ -197,7 +197,7 @@ button{cursor:pointer}
 .presence-offline{color:#9995a6!important}
 .header-person .presence-online i,.header-person .presence-offline i{width:7px;height:7px;border-radius:50%;background:#35bd86;display:inline-block}
 .header-person .presence-offline i{background:#b9b6c2}
-.read-status{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
-.read-status small{font-size:9px;line-height:1}
-.my-bubble .read-status{color:#e2defe}
-.my-bubble .read-status.is-read{color:#a9f1d1}
+.read-status{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.my-bubble .read-status.is-sent{color:#b9b4df}
+.my-bubble .read-status.is-read{color:#fff}
+.read-status svg{display:block;stroke-width:2.2}
