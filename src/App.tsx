@@ -7,6 +7,8 @@ import {
 } from 'lucide-react'
 import { auth, googleProvider, firebaseReady } from './firebase'
 
+type Message = { from: 'them' | 'me'; text: string; time: string }
+
 type Chat = {
   id: number
   name: string
@@ -45,7 +47,7 @@ const initialMessages: Record<number, { from: 'them' | 'me'; text: string; time:
 export default function App() {
   const [chats, setChats] = useState(initialChats)
   const [activeId, setActiveId] = useState(1)
-  const [messages, setMessages] = useState(initialMessages)
+  const [messages, setMessages] = useState<Record<number, Message[]>>(initialMessages)
   const [draft, setDraft] = useState('')
   const [query, setQuery] = useState('')
   const [mobileChat, setMobileChat] = useState(false)
