@@ -124,6 +124,24 @@ pub fn App() -> impl IntoView {
         set_show_auth.set(true);
     }
 
+    if let Some(query) = web_sys::window().and_then(|window| window.location().search().ok()) {
+        let params = query.trim_start_matches("?");
+        if params.split('&').any(|part| part == "google_auth=success") {
+            spawn_local(async move {
+                if let Ok(body) = auth_get("/v1/auth/me").await {
+                    if let Ok(user) = serde_json::from_str::<serde_json::Value>(&body) {
+                        if let Some(name) = user.get("display_name").and_then(|value| value.as_str()) {
+                            set_profile_name.set(name.to_string());
+                            set_notice.set("Вход через Google выполнен.".to_string());
+                        }
+                    }
+                }
+            });
+        } else if params.split('&').any(|part| part.starts_with("google_auth=")) {
+            set_notice.set("Не удалось войти через Google. Проверьте настройки OAuth.".to_string());
+        }
+    }
+
     let send_preview = move || {
         let text = draft.get().trim().to_string();
         if !text.is_empty() {
@@ -330,7 +348,23 @@ pub fn App() -> impl IntoView {
                                     set_auth_token.set(String::new());
                                     set_auth_password.set(String::new());
                                 }
-                                Ok(_) => {
+                                Ok(body) => {
+                                    let mut signed_in = false;
+                                    if let Ok(user) = serde_json::from_str::<serde_json::Value>(&body) {
+                                        if let Some(name) = user.get("display_name").and_then(|value| value.as_str()) {
+                                            set_profile_name.set(name.to_string());
+                                            signed_in = true;
+                                        }
+                                    }
+                                    if !signed_in {
+                                        if let Ok(user_body) = auth_get("/v1/auth/me").await {
+                                            if let Ok(user) = serde_json::from_str::<serde_json::Value>(&user_body) {
+                                                if let Some(name) = user.get("display_name").and_then(|value| value.as_str()) {
+                                                    set_profile_name.set(name.to_string());
+                                                }
+                                            }
+                                        }
+                                    }
                                     set_auth_message.set("Вход выполнен. Сессия сохранена в cookie.".to_string());
                                     set_notice.set("Вы вошли в Movo.".to_string());
                                     set_show_auth.set(false);
