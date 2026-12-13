@@ -28,7 +28,7 @@ impl Config {
         }
 
         let bind_addr = env::var("BIND_ADDR")
-            .unwrap_or_else(|_| "127.0.0.1:8080".to_owned())
+            .unwrap_or_else(|_| "0.0.0.0:8080".to_owned())
             .parse::<SocketAddr>()?;
 
         let origin = env::var("WEB_ORIGIN")
