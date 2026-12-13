@@ -149,6 +149,10 @@ service cloud.firestore {
     }
 
     match /officialNews/{postId} {
+      function rateLimitPath() {
+        return /databases/$(database)/documents/newsRateLimits/$(request.auth.uid);
+      }
+
       allow read: if signedIn();
       allow create: if signedIn()
         && request.auth.uid == '2TygVIVLwAO38ENxWSz5nnNHLdT2'
@@ -158,8 +162,39 @@ service cloud.firestore {
         && request.resource.data.text is string
         && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 4000
-        && request.resource.data.createdAt == request.time;
+        && request.resource.data.createdAt == request.time
+        && (!exists(rateLimitPath())
+          || get(rateLimitPath()).data.nextAllowedAt <= request.time.toMillis())
+        && getAfter(rateLimitPath()).data.lastPublishedAt == request.time
+        && getAfter(rateLimitPath()).data.nextAllowedAt is int
+        && getAfter(rateLimitPath()).data.nextAllowedAt >= request.time.toMillis() + 55000
+        && getAfter(rateLimitPath()).data.nextAllowedAt <= request.time.toMillis() + 65000;
       allow update, delete: if false;
+    }
+
+    match /newsRateLimits/{userId} {
+      function validNewsCooldown() {
+        return request.resource.data.keys().hasOnly(['lastPublishedAt', 'nextAllowedAt'])
+          && request.resource.data.keys().hasAll(['lastPublishedAt', 'nextAllowedAt'])
+          && request.resource.data.lastPublishedAt == request.time
+          && request.resource.data.nextAllowedAt is int
+          && request.resource.data.nextAllowedAt >= request.time.toMillis() + 55000
+          && request.resource.data.nextAllowedAt <= request.time.toMillis() + 65000;
+      }
+
+      allow read: if signedIn()
+        && request.auth.uid == userId
+        && userId == '2TygVIVLwAO38ENxWSz5nnNHLdT2';
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && userId == '2TygVIVLwAO38ENxWSz5nnNHLdT2'
+        && validNewsCooldown();
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && userId == '2TygVIVLwAO38ENxWSz5nnNHLdT2'
+        && resource.data.nextAllowedAt <= request.time.toMillis()
+        && validNewsCooldown();
+      allow delete: if false;
     }
 
     match /p2pSessions/{sessionId} {
