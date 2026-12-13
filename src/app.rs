@@ -8,7 +8,7 @@ pub fn App() -> impl IntoView {
     let (show_call, set_show_call) = signal(false);
     let (show_stickers, set_show_stickers) = signal(false);
 
-    let send_preview = move |_| {
+    let send_preview = move || {
         let text = draft.get().trim().to_string();
         if !text.is_empty() {
             set_notice.set("Интерфейс готов. Отправка появится после подключения Rust-сервера.".to_string());
