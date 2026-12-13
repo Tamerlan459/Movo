@@ -262,7 +262,7 @@ pub fn App() -> impl IntoView {
                             view! { <label class="auth-label">"Токен из письма"<input class="auth-input" autocomplete="one-time-code" placeholder="Токен сброса" prop:value=move || auth_token.get() on:input=move |ev| set_auth_token.set(event_target_value(&ev)) /></label> }.into_any()
                         } else { ().into_any() }}
                         {if is_login() || is_register() || is_reset() {
-                            view! { <label class="auth-label">"Пароль"<input class="auth-input" type="password" autocomplete=if is_login() { "current-password" } else { "new-password" } placeholder=if is_login() { "Ваш пароль" } else { "Минимум 12 символов" } prop:value=move || auth_password.get() on:input=move |ev| set_auth_password.set(event_target_value(&ev)) /></label> }.into_any()
+                            view! { <label class="auth-label">"Пароль"<input class="auth-input" type="password" autocomplete="new-password" placeholder="Минимум 12 символов" prop:value=move || auth_password.get() on:input=move |ev| set_auth_password.set(event_target_value(&ev)) /></label> }.into_any()
                         } else { ().into_any() }}
                         <button class="primary-button auth-submit" disabled=move || auth_busy.get() on:click=move |_| {
                             if auth_busy.get() { return; }
