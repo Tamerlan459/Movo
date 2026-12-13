@@ -23,6 +23,11 @@ struct AppState {
     google_client_secret: Option<String>,
     google_redirect_uri: Option<String>,
     frontend_url: String,
+    smtp_host: Option<String>,
+    smtp_port: Option<u16>,
+    smtp_username: Option<String>,
+    smtp_password: Option<String>,
+    smtp_from: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -76,6 +81,11 @@ async fn main() -> anyhow::Result<()> {
         google_client_secret: config.google_client_secret.clone(),
         google_redirect_uri: config.google_redirect_uri.clone(),
         frontend_url: config.frontend_url.clone(),
+        smtp_host: config.smtp_host.clone(),
+        smtp_port: config.smtp_port,
+        smtp_username: config.smtp_username.clone(),
+        smtp_password: config.smtp_password.clone(),
+        smtp_from: config.smtp_from.clone(),
     };
 
     let cors = CorsLayer::new()
