@@ -483,37 +483,110 @@ async fn create_conversation(
 ) -> Result<(StatusCode, Json<ConversationResponse>), ApiError> {
     require_same_origin(&headers, &state)?;
     let user = current_user(&state.db, &headers).await?;
+
     if !matches!(request.kind.as_str(), "direct" | "group" | "channel") {
         return Err(json_error(StatusCode::BAD_REQUEST, "invalid_conversation_kind"));
     }
-    if request.member_ids.len() > 99 {
-        return Err(json_error(StatusCode::BAD_REQUEST, "too_many_members"));
-    }
-    let title = request.title.map(|v| v.trim().chars().take(100).collect::<String>())
-        .filter(|v| !v.is_empty());
-    if request.kind != "direct" && title.is_none() {
-        return Err(json_error(StatusCode::BAD_REQUEST, "conversation_title_required"));
-    }
-    let mut tx = state.db.begin().await
-        .map_err(|error| { tracing::error!(%error, "conversation transaction failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
-    let row = sqlx::query_as::<_, (Uuid, String, Option<String>, chrono::DateTime<Utc>)>(
-        "INSERT INTO conversations (kind, title, created_by) VALUES ($1, $2, $3) RETURNING id, kind, title, created_at"
-    ).bind(&request.kind).bind(&title).bind(user.id).fetch_one(&mut *tx).await
-        .map_err(|error| { tracing::error!(%error, "conversation creation failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
-    sqlx::query("INSERT INTO conversation_members (conversation_id, user_id, role) VALUES ($1, $2, 'owner')")
-        .bind(row.0).bind(user.id).execute(&mut *tx).await
-        .map_err(|error| { tracing::error!(%error, "conversation owner insertion failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+
     let mut members = request.member_ids;
     members.sort_unstable();
     members.dedup();
-    for member_id in members.into_iter().filter(|id| *id != user.id) {
-        sqlx::query("INSERT INTO conversation_members (conversation_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-            .bind(row.0).bind(member_id).execute(&mut *tx).await
-            .map_err(|error| { tracing::error!(%error, "conversation member insertion failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    members.retain(|id| *id != user.id);
+
+    if members.len() > 99 {
+        return Err(json_error(StatusCode::BAD_REQUEST, "too_many_members"));
     }
-    tx.commit().await
-        .map_err(|error| { tracing::error!(%error, "conversation commit failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
-    Ok((StatusCode::CREATED, Json(ConversationResponse { id: row.0, kind: row.1, title: row.2, created_at: row.3 })))
+    if request.kind == "direct" && members.len() != 1 {
+        return Err(json_error(StatusCode::BAD_REQUEST, "direct_chat_requires_one_other_member"));
+    }
+    if matches!(request.kind.as_str(), "group" | "channel") && members.is_empty() {
+        return Err(json_error(StatusCode::BAD_REQUEST, "conversation_requires_other_members"));
+    }
+
+    let title = request.title
+        .map(|value| value.trim().chars().take(100).collect::<String>())
+        .filter(|value| !value.is_empty());
+    if request.kind != "direct" && title.is_none() {
+        return Err(json_error(StatusCode::BAD_REQUEST, "conversation_title_required"));
+    }
+
+    let mut tx = state.db.begin().await.map_err(|error| {
+        tracing::error!(%error, "conversation transaction failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    let existing_members = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM users WHERE id = ANY($1)"
+    )
+    .bind(&members)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "conversation member validation failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    if existing_members != members.len() as i64 {
+        return Err(json_error(StatusCode::BAD_REQUEST, "one_or_more_members_not_found"));
+    }
+
+    let row = sqlx::query_as::<_, (Uuid, String, Option<String>, chrono::DateTime<Utc>)>(
+        "INSERT INTO conversations (kind, title, created_by)
+         VALUES ($1, $2, $3)
+         RETURNING id, kind, title, created_at"
+    )
+    .bind(&request.kind)
+    .bind(&title)
+    .bind(user.id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "conversation creation failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    sqlx::query(
+        "INSERT INTO conversation_members (conversation_id, user_id, role)
+         VALUES ($1, $2, 'owner')"
+    )
+    .bind(row.0)
+    .bind(user.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "conversation owner insertion failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    if !members.is_empty() {
+        sqlx::query(
+            "INSERT INTO conversation_members (conversation_id, user_id)
+             SELECT $1, member_id FROM UNNEST($2::uuid[]) AS member_id"
+        )
+        .bind(row.0)
+        .bind(&members)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "conversation member insertion failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+        })?;
+    }
+
+    tx.commit().await.map_err(|error| {
+        tracing::error!(%error, "conversation commit failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(ConversationResponse {
+            id: row.0,
+            kind: row.1,
+            title: row.2,
+            created_at: row.3,
+        }),
+    ))
 }
 
 async fn list_conversations(
