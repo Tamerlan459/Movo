@@ -3,7 +3,7 @@ use argon2::{
     Algorithm, Argon2, Params, Version,
 };
 use axum::{
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -65,6 +65,8 @@ pub fn router() -> Router<AppState> {
         .route("/v1/auth/me", get(me))
         .route("/v1/auth/google", get(google_start))
         .route("/v1/auth/google/callback", get(google_callback))
+        .route("/v1/conversations", post(create_conversation).get(list_conversations))
+        .route("/v1/conversations/{conversation_id}/messages", get(list_messages).post(send_message))
 }
 
 fn json_error(status: StatusCode, message: &'static str) -> ApiError {
@@ -439,6 +441,162 @@ async fn logout(
         clear_session_cookie(state.cookie_secure),
     )?;
     Ok(response)
+}
+
+
+#[derive(Deserialize)]
+struct CreateConversationRequest {
+    kind: String,
+    title: Option<String>,
+    member_ids: Vec<Uuid>,
+}
+#[derive(Serialize)]
+struct ConversationResponse {
+    id: Uuid,
+    kind: String,
+    title: Option<String>,
+    created_at: chrono::DateTime<Utc>,
+}
+#[derive(Deserialize)]
+struct SendMessageRequest {
+    client_message_id: Uuid,
+    ciphertext: String,
+    nonce: String,
+    protocol_version: String,
+}
+#[derive(Serialize)]
+struct MessageResponse {
+    id: Uuid,
+    conversation_id: Uuid,
+    sender_id: Uuid,
+    client_message_id: Uuid,
+    ciphertext: String,
+    nonce: String,
+    protocol_version: String,
+    created_at: chrono::DateTime<Utc>,
+}
+
+async fn create_conversation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateConversationRequest>,
+) -> Result<(StatusCode, Json<ConversationResponse>), ApiError> {
+    require_same_origin(&headers, &state)?;
+    let user = current_user(&state.db, &headers).await?;
+    if !matches!(request.kind.as_str(), "direct" | "group" | "channel") {
+        return Err(json_error(StatusCode::BAD_REQUEST, "invalid_conversation_kind"));
+    }
+    if request.member_ids.len() > 99 {
+        return Err(json_error(StatusCode::BAD_REQUEST, "too_many_members"));
+    }
+    let title = request.title.map(|v| v.trim().chars().take(100).collect::<String>())
+        .filter(|v| !v.is_empty());
+    if request.kind != "direct" && title.is_none() {
+        return Err(json_error(StatusCode::BAD_REQUEST, "conversation_title_required"));
+    }
+    let mut tx = state.db.begin().await
+        .map_err(|error| { tracing::error!(%error, "conversation transaction failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    let row = sqlx::query_as::<_, (Uuid, String, Option<String>, chrono::DateTime<Utc>)>(
+        "INSERT INTO conversations (kind, title, created_by) VALUES ($1, $2, $3) RETURNING id, kind, title, created_at"
+    ).bind(&request.kind).bind(&title).bind(user.id).fetch_one(&mut *tx).await
+        .map_err(|error| { tracing::error!(%error, "conversation creation failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    sqlx::query("INSERT INTO conversation_members (conversation_id, user_id, role) VALUES ($1, $2, 'owner')")
+        .bind(row.0).bind(user.id).execute(&mut *tx).await
+        .map_err(|error| { tracing::error!(%error, "conversation owner insertion failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    let mut members = request.member_ids;
+    members.sort_unstable();
+    members.dedup();
+    for member_id in members.into_iter().filter(|id| *id != user.id) {
+        sqlx::query("INSERT INTO conversation_members (conversation_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+            .bind(row.0).bind(member_id).execute(&mut *tx).await
+            .map_err(|error| { tracing::error!(%error, "conversation member insertion failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    }
+    tx.commit().await
+        .map_err(|error| { tracing::error!(%error, "conversation commit failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    Ok((StatusCode::CREATED, Json(ConversationResponse { id: row.0, kind: row.1, title: row.2, created_at: row.3 })))
+}
+
+async fn list_conversations(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<ConversationResponse>>, ApiError> {
+    let user = current_user(&state.db, &headers).await?;
+    let rows = sqlx::query_as::<_, (Uuid, String, Option<String>, chrono::DateTime<Utc>)>(
+        "SELECT c.id, c.kind, c.title, c.created_at FROM conversations c
+         JOIN conversation_members m ON m.conversation_id = c.id
+         WHERE m.user_id = $1 AND m.left_at IS NULL ORDER BY c.updated_at DESC LIMIT 200"
+    ).bind(user.id).fetch_all(&state.db).await
+        .map_err(|error| { tracing::error!(%error, "conversation list failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    Ok(Json(rows.into_iter().map(|r| ConversationResponse { id: r.0, kind: r.1, title: r.2, created_at: r.3 }).collect()))
+}
+
+async fn send_message(
+    State(state): State<AppState>,
+    Path(conversation_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(request): Json<SendMessageRequest>,
+) -> Result<(StatusCode, Json<MessageResponse>), ApiError> {
+    require_same_origin(&headers, &state)?;
+    let user = current_user(&state.db, &headers).await?;
+    let ciphertext = URL_SAFE_NO_PAD.decode(&request.ciphertext)
+        .map_err(|_| json_error(StatusCode::BAD_REQUEST, "invalid_ciphertext_encoding"))?;
+    let nonce = URL_SAFE_NO_PAD.decode(&request.nonce)
+        .map_err(|_| json_error(StatusCode::BAD_REQUEST, "invalid_nonce_encoding"))?;
+    if ciphertext.is_empty() || ciphertext.len() > 1_048_576 {
+        return Err(json_error(StatusCode::BAD_REQUEST, "invalid_ciphertext_size"));
+    }
+    if !(12..=32).contains(&nonce.len()) {
+        return Err(json_error(StatusCode::BAD_REQUEST, "invalid_nonce_size"));
+    }
+    if request.protocol_version.is_empty() || request.protocol_version.len() > 32 {
+        return Err(json_error(StatusCode::BAD_REQUEST, "invalid_protocol_version"));
+    }
+    let is_member = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM conversation_members WHERE conversation_id = $1 AND user_id = $2 AND left_at IS NULL)"
+    ).bind(conversation_id).bind(user.id).fetch_one(&state.db).await
+        .map_err(|error| { tracing::error!(%error, "membership check failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    if !is_member { return Err(json_error(StatusCode::NOT_FOUND, "conversation_not_found")); }
+    let row = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, Vec<u8>, Vec<u8>, String, chrono::DateTime<Utc>)>(
+        "INSERT INTO messages (conversation_id, sender_id, client_message_id, ciphertext, nonce, protocol_version)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (sender_id, client_message_id) DO NOTHING
+         RETURNING id, conversation_id, sender_id, client_message_id, ciphertext, nonce, protocol_version, created_at"
+    ).bind(conversation_id).bind(user.id).bind(request.client_message_id)
+     .bind(&ciphertext).bind(&nonce).bind(&request.protocol_version).fetch_optional(&state.db).await
+        .map_err(|error| { tracing::error!(%error, "message insert failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    let row = row.ok_or_else(|| json_error(StatusCode::CONFLICT, "duplicate_client_message_id"))?;
+    sqlx::query("UPDATE conversations SET updated_at = NOW() WHERE id = $1")
+        .bind(conversation_id).execute(&state.db).await
+        .map_err(|error| { tracing::error!(%error, "conversation timestamp update failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    Ok((StatusCode::CREATED, Json(MessageResponse {
+        id: row.0, conversation_id: row.1, sender_id: row.2, client_message_id: row.3,
+        ciphertext: URL_SAFE_NO_PAD.encode(row.4), nonce: URL_SAFE_NO_PAD.encode(row.5),
+        protocol_version: row.6, created_at: row.7,
+    })))
+}
+
+async fn list_messages(
+    State(state): State<AppState>,
+    Path(conversation_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<MessageResponse>>, ApiError> {
+    let user = current_user(&state.db, &headers).await?;
+    let is_member = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM conversation_members WHERE conversation_id = $1 AND user_id = $2 AND left_at IS NULL)"
+    ).bind(conversation_id).bind(user.id).fetch_one(&state.db).await
+        .map_err(|error| { tracing::error!(%error, "membership check failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    if !is_member { return Err(json_error(StatusCode::NOT_FOUND, "conversation_not_found")); }
+    let rows = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, Vec<u8>, Vec<u8>, String, chrono::DateTime<Utc>)>(
+        "SELECT id, conversation_id, sender_id, client_message_id, ciphertext, nonce, protocol_version, created_at
+         FROM messages WHERE conversation_id = $1 AND deleted_at IS NULL
+         ORDER BY created_at DESC, id DESC LIMIT 100"
+    ).bind(conversation_id).fetch_all(&state.db).await
+        .map_err(|error| { tracing::error!(%error, "message history query failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+    Ok(Json(rows.into_iter().map(|r| MessageResponse {
+        id: r.0, conversation_id: r.1, sender_id: r.2, client_message_id: r.3,
+        ciphertext: URL_SAFE_NO_PAD.encode(r.4), nonce: URL_SAFE_NO_PAD.encode(r.5),
+        protocol_version: r.6, created_at: r.7,
+    }).collect()))
 }
 
 #[cfg(test)]
