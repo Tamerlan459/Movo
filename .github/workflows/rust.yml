@@ -1,0 +1,27 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [rust-rebuild]
+  pull_request:
+    branches: [rust-rebuild]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Check Axum server
+        run: cargo check -p movo-server
+      - name: Install Trunk
+        run: cargo install trunk --locked
+      - name: Build Leptos client
+        run: trunk build --release
