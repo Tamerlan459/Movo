@@ -10,6 +10,16 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
     }
 
+    function validWrappedKey(wrappedKeys, userId) {
+      return wrappedKeys[userId] is map
+        && wrappedKeys[userId].keys().hasOnly(['iv', 'ciphertext'])
+        && wrappedKeys[userId].keys().hasAll(['iv', 'ciphertext'])
+        && wrappedKeys[userId].iv is string
+        && wrappedKeys[userId].iv.size() == 16
+        && wrappedKeys[userId].ciphertext is string
+        && wrappedKeys[userId].ciphertext.size() == 64;
+    }
+
     function validProfile(userId) {
       return request.resource.data.keys().hasOnly([
           'uid', 'username', 'usernameLower', 'displayName', 'photoURL',
@@ -106,6 +116,14 @@ service cloud.firestore {
             .hasAll(get(/databases/$(database)/documents/chats/$(chatId)).data.members)
           && request.resource.data.wrappedKeys.keys()
             .hasOnly(get(/databases/$(database)/documents/chats/$(chatId)).data.members)
+          && validWrappedKey(
+            request.resource.data.wrappedKeys,
+            get(/databases/$(database)/documents/chats/$(chatId)).data.members[0]
+          )
+          && validWrappedKey(
+            request.resource.data.wrappedKeys,
+            get(/databases/$(database)/documents/chats/$(chatId)).data.members[1]
+          )
           && request.resource.data.readBy is list
           && request.resource.data.readBy.size() == 1
           && request.resource.data.readBy[0] == request.auth.uid
