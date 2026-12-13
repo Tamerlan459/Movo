@@ -44,12 +44,12 @@ export default function P2PFileTransfer({ userId, chatId, otherId, otherName }: 
     const stopIncoming = onSnapshot(query(collection(db, 'p2pSessions'), where('to', '==', userId)), snap => {
       const now = Date.now()
       const sessions = snap.docs.map(d => ({ id: d.id, ...d.data() } as Session))
-      sessions.filter(s => typeof s.expiresAt === 'number' && s.expiresAt <= now).forEach(s => void cleanupExpired(s.id))
+      sessions.filter(s => typeof s.expiresAt !== 'number' || s.expiresAt <= now).forEach(s => void cleanupExpired(s.id))
       if (alive) setIncoming(sessions.filter(s => s.expiresAt > now && s.chatId === chatId && s.from === otherId && s.status === 'offered'))
     }, () => setError('Не удалось проверить входящие передачи.'))
     const stopOutgoing = onSnapshot(query(collection(db, 'p2pSessions'), where('from', '==', userId)), snap => {
       const now = Date.now()
-      snap.docs.forEach(d => { const data = d.data(); if (typeof data.expiresAt === 'number' && data.expiresAt <= now) void cleanupExpired(d.id) })
+      snap.docs.forEach(d => { const data = d.data(); if (typeof data.expiresAt !== 'number' || data.expiresAt <= now) void cleanupExpired(d.id) })
     }, () => undefined)
     return () => { alive = false; stopIncoming(); stopOutgoing() }
   }, [userId, chatId, otherId])
