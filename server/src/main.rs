@@ -1,7 +1,7 @@
 mod auth;
+mod chatmail;
 mod config;
 mod db;
-mod chatmail;
 
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -46,15 +46,19 @@ async fn healthz() -> &'static str {
 async fn security_headers(mut response: Response) -> Response {
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     response
 }
 
-async fn readyz(
-    State(state): State<AppState>,
-) -> Result<Json<ReadyResponse>, StatusCode> {
+async fn readyz(State(state): State<AppState>) -> Result<Json<ReadyResponse>, StatusCode> {
     sqlx::query("SELECT 1")
         .execute(&state.db)
         .await
