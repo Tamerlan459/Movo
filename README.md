@@ -1,48 +1,44 @@
 # Movo
 
-**Movo** — веб-мессенджер для общения с людьми по всему миру. Проект построен на React, TypeScript, Vite и Firebase.
+**Movo** — веб-мессенджер, который переходит на собственный Rust-движок.
 
 🌐 **Сайт:** https://tamerlan459.github.io/Movo/
 
-## Возможности
+## Новый стек
 
-- Вход через Google и электронную почту с паролем
-- Восстановление пароля
-- Профиль с уникальным никнеймом
-- Поиск пользователей по никнейму и создание личных чатов
-- Обмен текстовыми сообщениями в реальном времени
-- Синхронизация чатов между устройствами через Cloud Firestore
-- Адаптивный интерфейс для компьютеров и телефонов
+- Rust + Leptos (WebAssembly) — frontend
+- Trunk — сборка сайта
+- GitHub Actions + GitHub Pages — публикация
+- Axum + PostgreSQL — планируемый backend
+- Google OAuth — единственная планируемая интеграция Google, только для входа
+- MLS / E2EE — проектируемое сквозное шифрование
+- WebRTC — будущие аудио- и видеозвонки
+- S3-compatible object storage — будущие медиафайлы и голосовые сообщения
 
-## Технологии
+## Текущий статус
 
-- React + TypeScript
-- Vite
-- Firebase Authentication
-- Cloud Firestore
-- GitHub Actions + GitHub Pages
+Сейчас опубликован каркас нового Rust-интерфейса. Он не подключён к серверу: авторизация, реальные чаты, синхронизация, шифрование, звонки и загрузка файлов пока не работают. Демонстрационные элементы интерфейса не отправляют данные.
 
-## Локальный запуск
+Старый Firebase/React-клиент и Firebase Rules удалены из исходников этого репозитория. Это **не удаляет** сам Firebase-проект или данные в облаке.
+
+## Локальная сборка
+
+Установи Rust, target WebAssembly и Trunk:
 
 ```bash
-npm install
-npm run dev
+rustup target add wasm32-unknown-unknown
+cargo install trunk --locked
+trunk serve
 ```
 
-## Настройка Firebase
+Для production:
 
-Для собственного развёртывания:
-
-1. Создай проект Firebase и добавь Web-приложение.
-2. Включи Google и Email/Password в Authentication → Sign-in method.
-3. Создай базу Cloud Firestore.
-4. Добавь домен сайта в Authentication → Settings → Authorized domains.
-5. Опубликуй правила из файла `firestore.rules` в Firestore Database → Rules.
-
-Текущая конфигурация Firebase для проекта находится в `src/firebase.ts`. Firebase Web API key предназначен для клиентского приложения; доступ к данным должен ограничиваться правилами Firestore.
+```bash
+trunk build --release --public-url "/Movo/"
+```
 
 ## Публикация
 
-GitHub Actions автоматически собирает и публикует сайт через GitHub Pages при обновлении ветки `main`.
+GitHub Actions собирает Rust/WASM-сайт и публикует его в GitHub Pages при push в `main`.
 
 Исходный код: https://github.com/Tamerlan459/Movo
