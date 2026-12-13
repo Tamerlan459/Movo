@@ -131,7 +131,9 @@ export default function App() {
     }
     const q = query(collection(db, 'chats', activeId, 'messages'), orderBy('createdAt', 'asc'))
     let alive = true
+    let newestSnapshot = 0
     const unsubscribe = onSnapshot(q, async snapshot => {
+      const snapshotVersion = ++newestSnapshot
       try {
         const identity = await getDeviceIdentity()
         const decrypted = await Promise.all(snapshot.docs.map(async item => {
@@ -146,7 +148,10 @@ export default function App() {
           }
           return { id: item.id, ...data, text: data.text ?? 'Старое незашифрованное сообщение' } as Message
         }))
-        if (alive) setMessages(decrypted)
+        // Расшифровка может завершиться не по порядку. Не даём старому
+        // snapshot перезаписать более свежий список сообщений.
+        if (alive && snapshotVersion === newestSnapshot) setMessages(decrypted)
+        if (!alive || snapshotVersion !== newestSnapshot) return
         const unread = snapshot.docs.filter(item => {
           const data = item.data()
           return data.senderId !== user.uid && !(Array.isArray(data.readBy) && data.readBy.includes(user.uid))
@@ -302,7 +307,6 @@ export default function App() {
   async function sendMessage() {
     const text = draft.trim()
     if (!text || !user || !activeId || !active) return
-    setDraft('')
     try {
       const identity = await getDeviceIdentity()
       const publicKeys: Record<string, string> = {}
@@ -328,8 +332,9 @@ export default function App() {
         updatedAt: serverTimestamp(),
       })
       await batch.commit()
+      // Очищаем только отправленный текст; новый ввод пользователя не трогаем.
+      setDraft(current => current === text ? '' : current)
     } catch (error) {
-      setDraft(text)
       const code = (error as { code?: string }).code
       const detail = code === 'permission-denied'
         ? 'Правила Firestore ещё не обновлены для зашифрованных сообщений.'
