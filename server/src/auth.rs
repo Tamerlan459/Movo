@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Algorithm, Argon2, Params, Version,
@@ -158,16 +156,18 @@ async fn create_session(pool: &PgPool, user_id: Uuid) -> Result<String, ApiError
 
 fn session_cookie(token: &str, secure: bool) -> String {
     let secure_flag = if secure { "; Secure" } else { "" };
+    let same_site = if secure { "None" } else { "Lax" };
     format!(
-        "{SESSION_COOKIE}={token}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{secure_flag}",
+        "{SESSION_COOKIE}={token}; Path=/; Max-Age={}; HttpOnly; SameSite={same_site}{secure_flag}",
         SESSION_DAYS * 24 * 60 * 60
     )
 }
 
 fn clear_session_cookie(secure: bool) -> String {
     let secure_flag = if secure { "; Secure" } else { "" };
+    let same_site = if secure { "None" } else { "Lax" };
     format!(
-        "{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{secure_flag}"
+        "{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite={same_site}{secure_flag}"
     )
 }
 
@@ -372,6 +372,15 @@ async fn login(
     if !verify_password(payload.password, password_hash).await {
         return Err(json_error(StatusCode::UNAUTHORIZED, "invalid_credentials"));
     }
+
+    sqlx::query("DELETE FROM auth_rate_limits WHERE identifier_hash = $1")
+        .bind(Sha256::digest(email.as_bytes()).to_vec())
+        .execute(&state.db)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "login attempt reset failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+        })?;
 
     let token = create_session(&state.db, user_id).await?;
     let user = sqlx::query_as::<_, (Uuid, String, String)>(
