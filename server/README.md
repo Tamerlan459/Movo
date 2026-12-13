@@ -15,6 +15,15 @@ Rust API foundation using Axum and PostgreSQL.
 - Initial schema for users, identities, sessions, devices, conversations,
   ciphertext-only messages, and delivery/read receipts.
 
+## Conversation and encrypted-message routes
+
+- `POST /v1/conversations` creates a direct, group, or channel conversation. JSON: `kind`, optional `title`, and `member_ids` (UUID array).
+- `GET /v1/conversations` lists the authenticated user's active conversations.
+- `POST /v1/conversations/{conversation_id}/messages` stores a ciphertext-only message. JSON: `client_message_id`, base64url `ciphertext`, base64url `nonce`, and `protocol_version`.
+- `GET /v1/conversations/{conversation_id}/messages` returns the latest 100 messages, newest first.
+
+Every conversation/message request requires a valid session. Message reads and writes verify active membership. Writes require the configured Origin. The API treats message bodies as opaque bytes and never decrypts them; a client-side encryption protocol and key management are still required before these endpoints provide E2EE.
+
 ## Authentication routes
 
 - `POST /v1/auth/register` JSON: `email`, `display_name`, `password`.
