@@ -151,5 +151,84 @@ service cloud.firestore {
         allow delete: if false;
       }
     }
+
+    match /p2pSessions/{sessionId} {
+      function sessionParticipant() {
+        return signedIn()
+          && (resource.data.from == request.auth.uid
+            || resource.data.to == request.auth.uid);
+      }
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'chatId', 'from', 'to', 'fileName', 'fileType', 'fileSize',
+          'status', 'offer', 'createdAt'
+        ])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.to is string
+        && request.resource.data.to != request.auth.uid
+        && request.resource.data.chatId is string
+        && request.resource.data.fileName is string
+        && request.resource.data.fileName.size() > 0
+        && request.resource.data.fileName.size() <= 255
+        && request.resource.data.fileType is string
+        && request.resource.data.fileType.size() <= 128
+        && request.resource.data.fileSize is int
+        && request.resource.data.fileSize > 0
+        && request.resource.data.fileSize <= 104857600
+        && request.resource.data.status == 'offered'
+        && request.resource.data.offer is map
+        && request.resource.data.offer.type == 'offer'
+        && request.resource.data.offer.sdp is string
+        && request.resource.data.offer.sdp.size() <= 12000
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/chats/$(request.resource.data.chatId))
+        && request.auth.uid in get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.members
+        && request.resource.data.to in get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.members;
+
+      allow read: if sessionParticipant();
+
+      allow update: if signedIn()
+        && resource.data.to == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['answer', 'status', 'acceptedAt'])
+        && request.resource.data.answer is map
+        && request.resource.data.answer.type == 'answer'
+        && request.resource.data.answer.sdp is string
+        && request.resource.data.answer.sdp.size() <= 12000
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.acceptedAt == request.time;
+
+      allow delete: if sessionParticipant();
+
+      match /offerCandidates/{candidateId} {
+        allow read: if signedIn()
+          && (get(/databases/$(database)/documents/p2pSessions/$(sessionId)).data.from == request.auth.uid
+            || get(/databases/$(database)/documents/p2pSessions/$(sessionId)).data.to == request.auth.uid);
+        allow create: if signedIn()
+          && get(/databases/$(database)/documents/p2pSessions/$(sessionId)).data.from == request.auth.uid
+          && request.resource.data.keys().hasOnly(['candidate', 'createdAt'])
+          && request.resource.data.candidate is map
+          && request.resource.data.candidate.candidate is string
+          && request.resource.data.candidate.candidate.size() <= 4096
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /answerCandidates/{candidateId} {
+        allow read: if signedIn()
+          && (get(/databases/$(database)/documents/p2pSessions/$(sessionId)).data.from == request.auth.uid
+            || get(/databases/$(database)/documents/p2pSessions/$(sessionId)).data.to == request.auth.uid);
+        allow create: if signedIn()
+          && get(/databases/$(database)/documents/p2pSessions/$(sessionId)).data.to == request.auth.uid
+          && request.resource.data.keys().hasOnly(['candidate', 'createdAt'])
+          && request.resource.data.candidate is map
+          && request.resource.data.candidate.candidate is string
+          && request.resource.data.candidate.candidate.size() <= 4096
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
   }
 }
