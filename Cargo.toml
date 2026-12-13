@@ -8,4 +8,4 @@ leptos = { version = "0.8", features = ["csr"] }
 gloo-net = "0.6"
 serde_json = "1"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["RequestCredentials"] }
+web-sys = { version = "0.3", features = ["RequestCredentials", "Window", "Location"] }
