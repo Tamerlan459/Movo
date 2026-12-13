@@ -42,17 +42,31 @@ async function saveKeyPair(pair: CryptoKeyPair) {
   })
 }
 
-export async function getDeviceIdentity() {
+type DeviceIdentity = { privateKey: CryptoKey; publicKey: string }
+
+// One shared initialization prevents simultaneous callers from generating
+// different keypairs and overwriting the device identity during app startup.
+let identityPromise: Promise<DeviceIdentity> | null = null
+
+export function getDeviceIdentity(): Promise<DeviceIdentity> {
   if (!globalThis.crypto?.subtle || !globalThis.indexedDB) {
-    throw new Error('Этот браузер не поддерживает безопасное хранение ключей. Открой Movo по HTTPS в современном браузере.')
+    return Promise.reject(new Error('Этот браузер не поддерживает безопасное хранение ключей. Открой Movo по HTTPS в современном браузере.'))
   }
-  let pair = await readKeyPair()
-  if (!pair) {
-    pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']) as CryptoKeyPair
-    await saveKeyPair(pair)
+  if (!identityPromise) {
+    identityPromise = (async () => {
+      let pair = await readKeyPair()
+      if (!pair) {
+        pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']) as CryptoKeyPair
+        await saveKeyPair(pair)
+      }
+      const publicBytes = await crypto.subtle.exportKey('raw', pair.publicKey)
+      return { privateKey: pair.privateKey, publicKey: toBase64(publicBytes) }
+    })().catch(error => {
+      identityPromise = null
+      throw error
+    })
   }
-  const publicBytes = await crypto.subtle.exportKey('raw', pair.publicKey)
-  return { privateKey: pair.privateKey, publicKey: toBase64(publicBytes) }
+  return identityPromise
 }
 
 async function deriveWrappingKey(privateKey: CryptoKey, publicKey: string) {
