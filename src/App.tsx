@@ -213,7 +213,7 @@ export default function App() {
         'auth/invalid-email': 'Проверь адрес электронной почты.',
         'auth/user-not-found': 'Аккаунт не найден. Зарегистрируйся.',
         'auth/wrong-password': 'Неверный пароль.',
-        'auth/email-already-in-use': 'Этот адрес уже зарегистрирован. Войди.',
+        'auth/email-already-in-use': 'Не удалось создать аккаунт. Если адрес уже зарегистрирован, попробуй войти.',
         'auth/weak-password': 'Пароль должен содержать минимум 6 символов.',
         'auth/invalid-credential': 'Неверная почта или пароль.',
         'auth/operation-not-allowed': 'В Firebase ещё не включён вход по почте и паролю.',
@@ -253,12 +253,12 @@ export default function App() {
     setAuthBusy(true)
     try {
       await sendPasswordResetEmail(auth, email)
-      setNotice('Письмо для сброса пароля отправлено. Проверь входящие и папку «Спам».')
+      setNotice('Если аккаунт с таким адресом существует, письмо для сброса отправлено. Проверь входящие и папку «Спам».')
     } catch (error) {
       const code = (error as { code?: string }).code
       const messages: Record<string, string> = {
         'auth/invalid-email': 'Проверь адрес электронной почты.',
-        'auth/user-not-found': 'Аккаунт с такой почтой не найден.',
+        'auth/user-not-found': 'Если аккаунт с таким адресом существует, письмо для сброса отправлено. Проверь входящие и папку «Спам».',
         'auth/too-many-requests': 'Слишком много попыток. Попробуй позже.',
         'auth/operation-not-allowed': 'В Firebase не включён вход по почте и паролю.',
       }
