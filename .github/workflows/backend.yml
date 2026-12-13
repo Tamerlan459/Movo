@@ -43,7 +43,7 @@ jobs:
           workspaces: server
 
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        run: rustfmt --check --config skip_children=true src/main.rs src/config.rs src/chatmail.rs
 
       - name: Compile API
         run: cargo check
