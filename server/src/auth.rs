@@ -465,10 +465,10 @@ mod tests {
     }
 
     #[test]
-    fn session_cookie_is_http_only_and_lax() {
+    fn session_cookie_is_http_only_and_secure_cross_site() {
         let cookie = session_cookie("opaque-token", true);
         assert!(cookie.contains("HttpOnly"));
-        assert!(cookie.contains("SameSite=Lax"));
+        assert!(cookie.contains("SameSite=None"));
         assert!(cookie.contains("Secure"));
         assert!(cookie.contains("Path=/"));
     }
