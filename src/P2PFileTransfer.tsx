@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { addDoc, collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, updateDoc, where } from 'firebase/firestore'
+import { collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch } from 'firebase/firestore'
 import { Paperclip, X, Download, Check, LoaderCircle } from 'lucide-react'
 import { db } from './firebase'
 
@@ -107,12 +107,20 @@ export default function P2PFileTransfer({ userId, chatId, otherId, otherName }: 
       dataChannel.current = channel
       channel.binaryType = 'arraybuffer'
       const offer = await connection.createOffer()
-      const session = await addDoc(collection(db, 'p2pSessions'), {
+      const session = doc(collection(db, 'p2pSessions'))
+      const rateLimit = doc(db, 'p2pRateLimits', userId)
+      const batch = writeBatch(db)
+      batch.set(session, {
         chatId, from: userId, to: otherId,
         fileName: file.name.slice(0, 255),
         fileType: (file.type || 'application/octet-stream').slice(0, 128),
         fileSize: file.size, status: 'offered', offer, createdAt: serverTimestamp(),
       })
+      batch.set(rateLimit, {
+        lastCreatedAt: serverTimestamp(),
+        nextAllowedAt: Date.now() + 30000,
+      })
+      await batch.commit()
       publishCandidates(session.id, 'offer', connection)
       await connection.setLocalDescription(offer)
       const stop = onSnapshot(doc(db, 'p2pSessions', session.id), async snap => {
