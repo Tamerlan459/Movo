@@ -21,6 +21,7 @@ type Chat = {
   color: string
   online?: boolean
   members: string[]
+  updatedAt?: Timestamp
 }
 
 const colors = ['#d9c7ff', '#b9e5d7', '#ffd9b5', '#c7dafa', '#f7c5d8']
@@ -56,7 +57,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return
-    const q = query(collection(db, 'chats'), where('members', 'array-contains', user.uid), orderBy('updatedAt', 'desc'))
+    const q = query(collection(db, 'chats'), where('members', 'array-contains', user.uid))
     return onSnapshot(q, snapshot => {
       const next = snapshot.docs.map(item => {
         const data = item.data()
@@ -70,8 +71,9 @@ export default function App() {
           avatar: name[0]?.toUpperCase() ?? 'M',
           color: colors[Math.abs(item.id.length) % colors.length],
           members: data.members as string[],
+          updatedAt: data.updatedAt as Timestamp | undefined,
         }
-      })
+      }).sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0))
       setChats(next)
       setActiveId(current => current && next.some(chat => chat.id === current) ? current : next[0]?.id ?? '')
     }, error => setNotice('Ошибка загрузки чатов: ' + error.message))
