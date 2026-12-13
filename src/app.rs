@@ -145,8 +145,7 @@ pub fn App() -> impl IntoView {
     let send_preview = move || {
         let text = draft.get().trim().to_string();
         if !text.is_empty() {
-            set_notice.set("Интерфейс готов. Отправка появится после подключения Rust-сервера.".to_string());
-            set_draft.set(String::new());
+            set_notice.set("Отправка сообщений появится после подключения Appwrite.".to_string());
         }
     };
 
@@ -182,7 +181,7 @@ pub fn App() -> impl IntoView {
 
                     <nav class="main-nav" aria-label="Разделы Movo">
                         <button class:nav-active=move || active_tab.get() == "Сообщения" on:click=move |_| set_active_tab.set("Сообщения")>
-                            <Icon name="chat_bubble" size=22 /><span>"Сообщения"</span><span class="nav-count">"3"</span>
+                            <Icon name="chat_bubble" size=22 /><span>"Сообщения"</span>
                         </button>
                         <button class:nav-active=move || active_tab.get() == "Контакты" on:click=move |_| set_active_tab.set("Контакты")>
                             <Icon name="group" size=22 /><span>"Контакты"</span>
@@ -196,20 +195,11 @@ pub fn App() -> impl IntoView {
                     </nav>
 
                     <div class="list-label"><span>"НЕДАВНИЕ"</span><button class="subtle-button" aria-label="Дополнительно"><Icon name="more_horiz" size=22 /></button></div>
-                    <button class="chat-preview selected">
-                        <span class="chat-avatar avatar-lilac">"M"</span>
-                        <span class="chat-preview-copy"><strong>"Movo команда"</strong><small>"Добро пожаловать в новый движок"</small></span>
-                        <span class="chat-time">"сейчас"</span>
-                    </button>
-                    <button class="chat-preview">
-                        <span class="chat-avatar avatar-mint">"A"</span>
-                        <span class="chat-preview-copy"><strong>"Алекс"</strong><small>"Голосовое сообщение"</small></span>
-                        <span class="unread-dot"></span>
-                    </button>
-                    <button class="chat-preview">
-                        <span class="chat-avatar avatar-peach">"S"</span>
-                        <span class="chat-preview-copy"><strong>"София"</strong><small>"Отправила стикер"</small></span>
-                    </button>
+                    <div class="empty-chat-list">
+                        <span class="empty-chat-icon"><Icon name="chat_bubble" size=26 /></span>
+                        <strong>"Здесь появятся чаты"</strong>
+                        <small>"Найдите человека или создайте новый диалог."</small>
+                    </div>
 
                     <div class="sidebar-bottom">
                         <div class="profile-card">
@@ -224,7 +214,7 @@ pub fn App() -> impl IntoView {
                     <header class="chat-header">
                         <div class="chat-person">
                             <span class="chat-avatar avatar-lilac large">"M"</span>
-                            <div><h2>"Movo команда"</h2><p><span class="online-indicator"></span>" Новый интерфейс"</p></div>
+                            <div><h2>"Ваши сообщения"</h2><p>"Выберите диалог, чтобы начать"</p></div>
                         </div>
                         <div class="chat-tools">
                             <button class="tool-button" title="Аудиозвонок" aria-label="Аудиозвонок" on:click=move |_| set_show_call.set(true)><Icon name="call" size=22 /></button>
@@ -233,23 +223,11 @@ pub fn App() -> impl IntoView {
                         </div>
                     </header>
 
-                    <div class="message-scroll">
-                        <div class="date-divider"><span>"13 декабря 2026"</span></div>
-                        <div class="system-note"><Icon name="info" size=22 />"Демонстрационные сообщения. После входа здесь появятся ваши чаты."</div>
-                        <div class="message-row">
-                            <span class="chat-avatar avatar-lilac tiny">"M"</span>
-                            <div class="message-content">
-                                <div class="message-author">"Movo"</div>
-                                <div class="bubble incoming">"Привет! Это чистая Rust-версия сайта. Старый Firebase-клиент больше не используется."</div>
-                                <span class="message-meta">"20:46 · макет"</span>
-                            </div>
-                        </div>
-                        <div class="message-row own">
-                            <div class="message-content">
-                                <div class="bubble outgoing">"Новый движок. Новое начало."</div>
-                                <span class="message-meta">"20:46 · локально"</span>
-                            </div>
-                        </div>
+                    <div class="message-scroll empty-conversation">
+                        <div class="empty-state-art"><span class="empty-orbit"></span><span class="empty-orbit second"></span><span class="empty-state-mark">"m"</span></div>
+                        <h2>"Общение начинается здесь"</h2>
+                        <p>"Когда подключим Appwrite, здесь появятся реальные диалоги и сообщения. Никаких выдуманных переписок."</p>
+                        <span class="empty-state-chip"><Icon name="encrypted" size=16 />"Приватность в приоритете"</span>
                     </div>
 
                     <div class="composer-wrap">
