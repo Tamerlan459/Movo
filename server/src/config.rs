@@ -4,6 +4,7 @@ pub struct Config {
     pub database_url: String,
     pub bind_addr: SocketAddr,
     pub web_origin: axum::http::HeaderValue,
+    pub cookie_secure: bool,
 }
 
 impl Config {
@@ -24,11 +25,15 @@ impl Config {
         let origin = env::var("WEB_ORIGIN")
             .unwrap_or_else(|_| "http://localhost:8080".to_owned());
         let web_origin = origin.parse::<axum::http::HeaderValue>()?;
+        let cookie_secure = env::var("COOKIE_SECURE")
+            .map(|value| value.eq_ignore_ascii_case("true"))
+            .unwrap_or(true);
 
         Ok(Self {
             database_url,
             bind_addr,
             web_origin,
+            cookie_secure,
         })
     }
 }

@@ -1,0 +1,472 @@
+use std::time::Duration;
+
+use argon2::{
+    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    Algorithm, Argon2, Params, Version,
+};
+use axum::{
+    extract::State,
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use chrono::{Duration as ChronoDuration, Utc};
+use rand::{rngs::OsRng, RngCore};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::AppState;
+
+const SESSION_COOKIE: &str = "movo_session";
+const SESSION_DAYS: i64 = 30;
+const MAX_LOGIN_ATTEMPTS: i64 = 10;
+
+#[derive(Deserialize)]
+struct RegisterRequest {
+    email: String,
+    display_name: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct LoginRequest {
+    email: String,
+    password: String,
+}
+
+#[derive(Serialize)]
+struct UserResponse {
+    id: Uuid,
+    email: String,
+    display_name: String,
+}
+
+#[derive(Serialize)]
+struct ErrorResponse {
+    error: &'static str,
+}
+
+struct ApiError(StatusCode, &'static str);
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(ErrorResponse { error: self.1 })).into_response()
+    }
+}
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/v1/auth/register", post(register))
+        .route("/v1/auth/login", post(login))
+        .route("/v1/auth/logout", post(logout))
+        .route("/v1/auth/me", get(me))
+}
+
+fn json_error(status: StatusCode, message: &'static str) -> ApiError {
+    ApiError(status, message)
+}
+
+fn normalize_email(email: &str) -> Result<String, ApiError> {
+    let value = email.trim().to_ascii_lowercase();
+    if value.len() > 320
+        || value.len() < 3
+        || value.matches('@').count() != 1
+        || value.starts_with('@')
+        || value.ends_with('@')
+        || value.chars().any(char::is_whitespace)
+    {
+        return Err(json_error(StatusCode::BAD_REQUEST, "invalid_email"));
+    }
+    let (local, domain) = value.split_once('@').expect("validated email separator");
+    if local.is_empty() || domain.is_empty() || !domain.contains('.') {
+        return Err(json_error(StatusCode::BAD_REQUEST, "invalid_email"));
+    }
+    Ok(value)
+}
+
+fn validate_password(password: &str) -> Result<(), ApiError> {
+    if password.chars().count() < 12 || password.len() > 128 {
+        return Err(json_error(
+            StatusCode::BAD_REQUEST,
+            "password_must_be_12_to_128_characters",
+        ));
+    }
+    Ok(())
+}
+
+fn argon2id() -> Argon2<'static> {
+    let params = Params::default();
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+}
+
+async fn hash_password(password: String) -> Result<String, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        let salt = SaltString::generate(&mut OsRng);
+        argon2id()
+            .hash_password(password.as_bytes(), &salt)
+            .map(|hash| hash.to_string())
+            .map_err(|_| ())
+    })
+    .await
+    .map_err(|_| json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error"))?
+    .map_err(|_| json_error(StatusCode::INTERNAL_SERVER_ERROR, "password_hash_failed"))
+}
+
+async fn verify_password(password: String, encoded_hash: String) -> bool {
+    tokio::task::spawn_blocking(move || {
+        let Ok(parsed) = PasswordHash::new(&encoded_hash) else {
+            return false;
+        };
+        argon2id()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok()
+    })
+    .await
+    .unwrap_or(false)
+}
+
+fn hash_token(token: &str) -> Vec<u8> {
+    Sha256::digest(token.as_bytes()).to_vec()
+}
+
+async fn create_session(pool: &PgPool, user_id: Uuid) -> Result<String, ApiError> {
+    let mut random = [0_u8; 32];
+    OsRng.fill_bytes(&mut random);
+    let token = URL_SAFE_NO_PAD.encode(random);
+    let token_hash = hash_token(&token);
+    let expires_at = Utc::now() + ChronoDuration::days(SESSION_DAYS);
+
+    sqlx::query(
+        "INSERT INTO user_sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)",
+    )
+    .bind(user_id)
+    .bind(token_hash)
+    .bind(expires_at)
+    .execute(pool)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "session creation failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "session_creation_failed")
+    })?;
+
+    Ok(token)
+}
+
+fn session_cookie(token: &str, secure: bool) -> String {
+    let secure_flag = if secure { "; Secure" } else { "" };
+    format!(
+        "{SESSION_COOKIE}={token}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{secure_flag}",
+        SESSION_DAYS * 24 * 60 * 60
+    )
+}
+
+fn clear_session_cookie(secure: bool) -> String {
+    let secure_flag = if secure { "; Secure" } else { "" };
+    format!(
+        "{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax{secure_flag}"
+    )
+}
+
+fn require_same_origin(headers: &HeaderMap, state: &AppState) -> Result<(), ApiError> {
+    let origin = headers
+        .get(header::ORIGIN)
+        .ok_or_else(|| json_error(StatusCode::FORBIDDEN, "origin_required"))?;
+    if origin != &state.web_origin {
+        return Err(json_error(StatusCode::FORBIDDEN, "origin_not_allowed"));
+    }
+    Ok(())
+}
+
+fn session_token(headers: &HeaderMap) -> Option<String> {
+    let cookie = headers.get(header::COOKIE)?.to_str().ok()?;
+    cookie.split(';').find_map(|part| {
+        let (name, value) = part.trim().split_once('=')?;
+        (name == SESSION_COOKIE && !value.is_empty()).then(|| value.to_owned())
+    })
+}
+
+async fn current_user(pool: &PgPool, headers: &HeaderMap) -> Result<UserResponse, ApiError> {
+    let token = session_token(headers)
+        .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "not_authenticated"))?;
+    let token_hash = hash_token(&token);
+
+    let user = sqlx::query_as::<_, (Uuid, String, String)>(
+        "SELECT u.id, u.email, u.display_name
+         FROM user_sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1
+           AND s.revoked_at IS NULL
+           AND s.expires_at > NOW()",
+    )
+    .bind(token_hash.clone())
+    .fetch_optional(pool)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "session lookup failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?
+    .ok_or_else(|| json_error(StatusCode::UNAUTHORIZED, "not_authenticated"))?;
+
+    sqlx::query("UPDATE user_sessions SET last_seen_at = NOW() WHERE token_hash = $1")
+        .bind(token_hash)
+        .execute(pool)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "session activity update failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+        })?;
+
+    Ok(UserResponse {
+        id: user.0,
+        email: user.1,
+        display_name: user.2,
+    })
+}
+
+fn set_cookie(response: &mut Response, value: String) -> Result<(), ApiError> {
+    let cookie = HeaderValue::from_str(&value)
+        .map_err(|_| json_error(StatusCode::INTERNAL_SERVER_ERROR, "cookie_error"))?;
+    response.headers_mut().insert(header::SET_COOKIE, cookie);
+    Ok(())
+}
+
+async fn register(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<RegisterRequest>,
+) -> Result<Response, ApiError> {
+    require_same_origin(&headers, &state)?;
+    let email = normalize_email(&payload.email)?;
+    validate_password(&payload.password)?;
+    let display_name = payload.display_name.trim().to_owned();
+    if display_name.is_empty() || display_name.chars().count() > 80 {
+        return Err(json_error(StatusCode::BAD_REQUEST, "invalid_display_name"));
+    }
+
+    let password_hash = hash_password(payload.password).await?;
+    let mut tx = state.db.begin().await.map_err(|error| {
+        tracing::error!(%error, "registration transaction failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    let user_id = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO users (email, display_name) VALUES ($1, $2) RETURNING id",
+    )
+    .bind(&email)
+    .bind(&display_name)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|error| {
+        if error.as_database_error().is_some_and(|db| db.code().as_deref() == Some("23505")) {
+            json_error(StatusCode::CONFLICT, "email_already_registered")
+        } else {
+            tracing::error!(%error, "user creation failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+        }
+    })?;
+
+    sqlx::query(
+        "INSERT INTO auth_identities (user_id, provider, provider_subject)
+         VALUES ($1, 'password', $2)",
+    )
+    .bind(user_id)
+    .bind(&email)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "password identity creation failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    sqlx::query("INSERT INTO password_credentials (user_id, password_hash) VALUES ($1, $2)")
+        .bind(user_id)
+        .bind(password_hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "password credential creation failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+        })?;
+
+    tx.commit().await.map_err(|error| {
+        tracing::error!(%error, "registration commit failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    let token = create_session(&state.db, user_id).await?;
+    let body = Json(UserResponse {
+        id: user_id,
+        email,
+        display_name,
+    });
+    let mut response = body.into_response();
+    set_cookie(&mut response, session_cookie(&token, state.cookie_secure))?;
+    *response.status_mut() = StatusCode::CREATED;
+    Ok(response)
+}
+
+async fn record_login_attempt(pool: &PgPool, email: &str) -> Result<bool, ApiError> {
+    let identifier_hash = Sha256::digest(email.as_bytes()).to_vec();
+    let attempts = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO auth_rate_limits (identifier_hash, window_started_at, attempts)
+         VALUES ($1, NOW(), 1)
+         ON CONFLICT (identifier_hash) DO UPDATE SET
+           attempts = CASE
+             WHEN auth_rate_limits.window_started_at < NOW() - INTERVAL '15 minutes' THEN 1
+             ELSE auth_rate_limits.attempts + 1
+           END,
+           window_started_at = CASE
+             WHEN auth_rate_limits.window_started_at < NOW() - INTERVAL '15 minutes' THEN NOW()
+             ELSE auth_rate_limits.window_started_at
+           END
+         RETURNING attempts",
+    )
+    .bind(identifier_hash)
+    .fetch_one(pool)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "login rate limit update failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+    Ok(attempts <= MAX_LOGIN_ATTEMPTS)
+}
+
+async fn login(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(payload): Json<LoginRequest>,
+) -> Result<Response, ApiError> {
+    require_same_origin(&headers, &state)?;
+    let email = normalize_email(&payload.email)?;
+    if payload.password.is_empty() || payload.password.len() > 128 {
+        return Err(json_error(StatusCode::UNAUTHORIZED, "invalid_credentials"));
+    }
+    if !record_login_attempt(&state.db, &email).await? {
+        return Err(json_error(StatusCode::TOO_MANY_REQUESTS, "too_many_attempts"));
+    }
+
+    let credentials = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT u.id, p.password_hash
+         FROM users u
+         JOIN password_credentials p ON p.user_id = u.id
+         JOIN auth_identities i ON i.user_id = u.id
+         WHERE u.email = $1 AND i.provider = 'password'
+         LIMIT 1",
+    )
+    .bind(&email)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "credential lookup failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    let Some((user_id, password_hash)) = credentials else {
+        return Err(json_error(StatusCode::UNAUTHORIZED, "invalid_credentials"));
+    };
+
+    if !verify_password(payload.password, password_hash).await {
+        return Err(json_error(StatusCode::UNAUTHORIZED, "invalid_credentials"));
+    }
+
+    let token = create_session(&state.db, user_id).await?;
+    let user = sqlx::query_as::<_, (Uuid, String, String)>(
+        "SELECT id, email, display_name FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "user response lookup failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    let mut response = Json(UserResponse {
+        id: user.0,
+        email: user.1,
+        display_name: user.2,
+    })
+    .into_response();
+    set_cookie(&mut response, session_cookie(&token, state.cookie_secure))?;
+    Ok(response)
+}
+
+async fn me(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<UserResponse>, ApiError> {
+    current_user(&state.db, &headers).await.map(Json)
+}
+
+async fn logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    require_same_origin(&headers, &state)?;
+    if let Some(token) = session_token(&headers) {
+        sqlx::query(
+            "UPDATE user_sessions SET revoked_at = NOW()
+             WHERE token_hash = $1 AND revoked_at IS NULL",
+        )
+        .bind(hash_token(&token))
+        .execute(&state.db)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "session revocation failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+        })?;
+    }
+
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    set_cookie(
+        &mut response,
+        clear_session_cookie(state.cookie_secure),
+    )?;
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_email() {
+        assert_eq!(
+            normalize_email("  USER@Example.COM ").unwrap(),
+            "user@example.com"
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_email() {
+        assert!(normalize_email("not-an-email").is_err());
+        assert!(normalize_email("a @example.com").is_err());
+    }
+
+    #[test]
+    fn enforces_password_length() {
+        assert!(validate_password("short").is_err());
+        assert!(validate_password("a-longer-password").is_ok());
+        assert!(validate_password(&"x".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn session_cookie_is_http_only_and_lax() {
+        let cookie = session_cookie("opaque-token", true);
+        assert!(cookie.contains("HttpOnly"));
+        assert!(cookie.contains("SameSite=Lax"));
+        assert!(cookie.contains("Secure"));
+        assert!(cookie.contains("Path=/"));
+    }
+
+    #[test]
+    fn session_token_hash_is_not_the_original_token() {
+        let token = "sample-session-token";
+        assert_ne!(hash_token(token), token.as_bytes());
+        assert_eq!(hash_token(token), hash_token(token));
+    }
+}

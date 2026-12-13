@@ -1,24 +1,24 @@
+mod auth;
 mod config;
 mod db;
 
 use axum::{
     extract::State,
-    http::{header, HeaderValue, Method, StatusCode},
+    http::{header, Method, StatusCode},
     routing::get,
     Json, Router,
 };
 use config::Config;
 use serde::Serialize;
 use sqlx::PgPool;
-use tower_http::{
-    cors::CorsLayer,
-    trace::TraceLayer,
-};
+use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Clone)]
 struct AppState {
     db: PgPool,
+    web_origin: axum::http::HeaderValue,
+    cookie_secure: bool,
 }
 
 #[derive(Serialize)]
@@ -64,7 +64,12 @@ async fn main() -> anyhow::Result<()> {
 
     sqlx::migrate!("./migrations").run(&pool).await?;
 
-    let state = AppState { db: pool };
+    let state = AppState {
+        db: pool,
+        web_origin: config.web_origin.clone(),
+        cookie_secure: config.cookie_secure,
+    };
+
     let cors = CorsLayer::new()
         .allow_origin(config.web_origin)
         .allow_credentials(true)
@@ -74,6 +79,7 @@ async fn main() -> anyhow::Result<()> {
     let app = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
+        .merge(auth::router())
         .with_state(state)
         .layer(cors)
         .layer(TraceLayer::new_for_http());
