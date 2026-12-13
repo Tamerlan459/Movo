@@ -1,4 +1,4 @@
-name: Deploy Movo to GitHub Pages
+name: Build and deploy Movo Rust site
 
 on:
   push:
@@ -12,32 +12,23 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Download source archive
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 \
-            https://codeload.github.com/Tamerlan459/Movo/tar.gz/refs/heads/main \
-            --output /tmp/movo-source.tar.gz
-          mkdir -p "$GITHUB_WORKSPACE"
-          tar -xzf /tmp/movo-source.tar.gz \
-            --strip-components=1 \
-            -C "$GITHUB_WORKSPACE"
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - name: Install Rust and WebAssembly target
+        uses: dtolnay/rust-toolchain@stable
         with:
-          node-version: 22
-      - name: Install dependencies
-        run: npm install
-      - name: Build
-        run: npm run build
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+          targets: wasm32-unknown-unknown
+      - name: Install Trunk
+        uses: cargo-binstall/cargo-binstall@main
+      - run: cargo binstall trunk --no-confirm --locked
+      - name: Build site
+        run: trunk build --release --public-url "/Movo/"
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
