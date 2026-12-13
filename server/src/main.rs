@@ -1,0 +1,86 @@
+mod config;
+mod db;
+
+use axum::{
+    extract::State,
+    http::{header, HeaderValue, Method, StatusCode},
+    routing::get,
+    Json, Router,
+};
+use config::Config;
+use serde::Serialize;
+use sqlx::PgPool;
+use tower_http::{
+    cors::CorsLayer,
+    trace::TraceLayer,
+};
+use tracing_subscriber::EnvFilter;
+
+#[derive(Clone)]
+struct AppState {
+    db: PgPool,
+}
+
+#[derive(Serialize)]
+struct ReadyResponse {
+    status: &'static str,
+    database: &'static str,
+}
+
+async fn healthz() -> &'static str {
+    "ok"
+}
+
+async fn readyz(
+    State(state): State<AppState>,
+) -> Result<Json<ReadyResponse>, StatusCode> {
+    sqlx::query("SELECT 1")
+        .execute(&state.db)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "database readiness check failed");
+            StatusCode::SERVICE_UNAVAILABLE
+        })?;
+
+    Ok(Json(ReadyResponse {
+        status: "ready",
+        database: "connected",
+    }))
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    dotenvy::dotenv().ok();
+
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("movo_api=info,tower_http=info")),
+        )
+        .init();
+
+    let config = Config::from_env()?;
+    let pool = db::connect(&config.database_url).await?;
+
+    sqlx::migrate!("./migrations").run(&pool).await?;
+
+    let state = AppState { db: pool };
+    let cors = CorsLayer::new()
+        .allow_origin(config.web_origin)
+        .allow_credentials(true)
+        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]);
+
+    let app = Router::new()
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
+        .with_state(state)
+        .layer(cors)
+        .layer(TraceLayer::new_for_http());
+
+    let listener = tokio::net::TcpListener::bind(config.bind_addr).await?;
+    tracing::info!(address = %listener.local_addr()?, "Movo API listening");
+
+    axum::serve(listener, app).await?;
+    Ok(())
+}
