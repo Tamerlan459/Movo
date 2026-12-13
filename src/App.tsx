@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { onAuthStateChanged, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, type User } from 'firebase/auth'
+import { onAuthStateChanged, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, type User } from 'firebase/auth'
 import {
   addDoc, collection, deleteField, doc, getDoc, getDocs, onSnapshot, orderBy, query,
   serverTimestamp, setDoc, updateDoc, where, type Timestamp
@@ -143,6 +143,29 @@ export default function App() {
     } finally { setAuthBusy(false) }
   }
 
+  async function resetPassword() {
+    const email = authEmail.trim()
+    if (!email) {
+      setNotice('Сначала введи свою почту.')
+      return
+    }
+    if (authBusy) return
+    setAuthBusy(true)
+    try {
+      await sendPasswordResetEmail(auth, email)
+      setNotice('Письмо для сброса пароля отправлено. Проверь входящие и папку «Спам».')
+    } catch (error) {
+      const code = (error as { code?: string }).code
+      const messages: Record<string, string> = {
+        'auth/invalid-email': 'Проверь адрес электронной почты.',
+        'auth/user-not-found': 'Аккаунт с такой почтой не найден.',
+        'auth/too-many-requests': 'Слишком много попыток. Попробуй позже.',
+        'auth/operation-not-allowed': 'В Firebase не включён вход по почте и паролю.',
+      }
+      setNotice(messages[code ?? ''] ?? (error instanceof Error ? error.message : 'Не удалось отправить письмо'))
+    } finally { setAuthBusy(false) }
+  }
+
   async function logout() {
     await signOut(auth)
     setShowProfile(false)
@@ -248,6 +271,7 @@ export default function App() {
             <input type="password" required minLength={6} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} value={authPassword} onChange={e => setAuthPassword(e.target.value)} placeholder="Пароль (минимум 6 символов)" />
             <button className="email-auth-submit" type="submit" disabled={authBusy}>{authBusy ? 'Подождите…' : authMode === 'register' ? 'Создать аккаунт' : 'Войти по почте'}</button>
           </form>
+          {authMode === 'login' && <button type="button" className="forgot-password" onClick={() => void resetPassword()} disabled={authBusy}>Забыли пароль?</button>}
           <button className="auth-mode-switch" onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}>{authMode === 'login' ? 'Нет аккаунта? Зарегистрироваться' : 'Уже есть аккаунт? Войти'}</button>
           {notice && <div className="auth-error">{notice}</div>}
           <small className="auth-wall-foot">Защищённый вход · Без гостевых аккаунтов</small>
