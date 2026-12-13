@@ -12,6 +12,9 @@ Rust API foundation using Axum and PostgreSQL.
 - Logout revokes the server-side session.
 - Exact Origin checks for browser state-changing auth requests.
 - Persistent per-email login throttling.
+- Password-reset request and confirmation endpoints with one-time random tokens; only SHA-256 token hashes are stored.
+- Reset tokens expire after 30 minutes, are single-use, and password changes revoke every active session.
+- SMTP delivery uses STARTTLS; reset requests return a generic response to avoid account enumeration.
 - Initial schema for users, identities, sessions, devices, conversations,
   ciphertext-only messages, and delivery/read receipts.
 
@@ -29,6 +32,8 @@ Every conversation/message request requires a valid session. Message reads and w
 - `POST /v1/auth/register` JSON: `email`, `display_name`, `password`.
 - `POST /v1/auth/login` JSON: `email`, `password`.
 - `POST /v1/auth/logout` revokes the current session.
+- `POST /v1/auth/password/forgot` JSON: `email`; sends a reset link when a password account exists.
+- `POST /v1/auth/password/reset` JSON: `token`, `new_password`; consumes the one-time link and revokes active sessions.
 - `GET /v1/auth/me` returns the current account.
 
 Passwords must be 12-128 characters. Login failures use a generic response.
@@ -50,7 +55,7 @@ at startup. Check `/healthz` and `/readyz`.
 
 ## Production requirements still outstanding
 
-Email verification and password reset delivery, Google OAuth/OIDC callback,
+Email verification, Google ID-token validation hardening,
 CSRF token strategy for cross-site deployments, distributed IP/device rate
 limits, session rotation policy, audit logging, and independent security review
 must be completed before public launch. Configure `COOKIE_SECURE=true` and
@@ -76,3 +81,13 @@ callback URL in Google Cloud Console. Keep the client secret only on the API ser
 
 Google OAuth remains unavailable until those provider credentials and a deployed API
 callback URL are configured. This repository does not contain credentials.
+
+## Password reset email
+
+Configure all five SMTP variables on the API host: `SMTP_HOST`, `SMTP_PORT`,
+`SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM`. The server uses SMTP STARTTLS
+(usually port 587). Keep the SMTP password in the host's secret manager, never in Git.
+The reset URL is built from `FRONTEND_URL` with a `reset_token` query parameter.
+The frontend must provide a reset-password screen that submits this token to
+`POST /v1/auth/password/reset`. Until SMTP is configured, requests intentionally
+return the same generic response but no email can be delivered.
