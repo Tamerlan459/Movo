@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { onAuthStateChanged, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, verifyPasswordResetCode, confirmPasswordReset, signOut, type User } from 'firebase/auth'
 import {
-  addDoc, collection, deleteField, doc, getDoc, getDocs, onSnapshot, orderBy, query,
-  serverTimestamp, setDoc, updateDoc, where, writeBatch, type Timestamp
+  collection, deleteField, doc, getDoc, getDocs, onSnapshot, orderBy, query,
+  serverTimestamp, setDoc, where, writeBatch, type Timestamp
 } from 'firebase/firestore'
 import {
   Search, Plus, MoreHorizontal, Phone, Video, Smile, Paperclip,
