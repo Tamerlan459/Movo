@@ -3,8 +3,10 @@ mod config;
 mod db;
 
 use axum::{
-    extract::State,
-    http::{header, Method, StatusCode},
+    extract::{DefaultBodyLimit, State},
+    http::{header, HeaderValue, Method, StatusCode},
+    middleware::map_response,
+    response::Response,
     routing::get,
     Json, Router,
 };
@@ -38,6 +40,15 @@ struct ReadyResponse {
 
 async fn healthz() -> &'static str {
     "ok"
+}
+
+async fn security_headers(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    response
 }
 
 async fn readyz(
@@ -99,6 +110,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/readyz", get(readyz))
         .merge(auth::router())
         .with_state(state)
+        .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(map_response(security_headers))
         .layer(cors)
         .layer(TraceLayer::new_for_http());
 
