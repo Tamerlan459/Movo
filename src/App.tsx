@@ -87,6 +87,8 @@ export default function App() {
       await setDoc(profileRef, {
         uid: current.uid,
         email: deleteField(),
+        onlineUntil: deleteField(),
+        lastSeenAt: deleteField(),
         username: savedNickname,
         usernameLower: savedNickname.trim().toLowerCase(),
         e2eePublicKey: savedPublicKey,
@@ -180,7 +182,7 @@ export default function App() {
   const otherMemberId = active?.members.find(id => id !== user?.uid)
   useEffect(() => {
     if (!user) return
-    const publishPresence = () => void setDoc(doc(db, 'profiles', user.uid), {
+    const publishPresence = () => void setDoc(doc(db, 'presence', user.uid), {
       onlineUntil: Date.now() + 65000,
       lastSeenAt: serverTimestamp(),
     }, { merge: true })
@@ -198,7 +200,7 @@ export default function App() {
       setActiveOnlineUntil(0)
       return
     }
-    return onSnapshot(doc(db, 'profiles', otherMemberId), snapshot => {
+    return onSnapshot(doc(db, 'presence', otherMemberId), snapshot => {
       const data = snapshot.data()
       const until = typeof data?.onlineUntil === 'number' ? data.onlineUntil : 0
       setActiveOnlineUntil(until)
