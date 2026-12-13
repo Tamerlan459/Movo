@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { addDoc, collection, deleteDoc, doc, getDocs, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch } from 'firebase/firestore'
 import { Paperclip, X, Download, Check, LoaderCircle } from 'lucide-react'
 import { db } from './firebase'
 
-type Session = { id: string; chatId: string; from: string; to: string; fileName: string; fileType: string; fileSize: number; status: string; offer: RTCSessionDescriptionInit; answer?: RTCSessionDescriptionInit }
+type Session = { id: string; chatId: string; from: string; to: string; fileName: string; fileType: string; fileSize: number; status: string; offer: RTCSessionDescriptionInit; answer?: RTCSessionDescriptionInit; expiresAt: number }
 const MAX_SIZE = 100 * 1024 * 1024
 const CHUNK = 48 * 1024
 const rtcConfig: RTCConfiguration = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] }
@@ -31,11 +31,27 @@ export default function P2PFileTransfer({ userId, chatId, otherId, otherName }: 
   }
 
   useEffect(() => {
-    const q = query(collection(db, 'p2pSessions'), where('to', '==', userId))
-    return onSnapshot(q, snap => {
-      setIncoming(snap.docs.map(d => ({ id: d.id, ...d.data() } as Session))
-        .filter(s => s.chatId === chatId && s.from === otherId && s.status === 'offered'))
+    let alive = true
+    const cleanupExpired = async (sessionId: string) => {
+      try {
+        for (const path of ['offerCandidates', 'answerCandidates']) {
+          const candidates = await getDocs(collection(db, 'p2pSessions', sessionId, path))
+          await Promise.all(candidates.docs.map(item => deleteDoc(item.ref)))
+        }
+        await deleteDoc(doc(db, 'p2pSessions', sessionId))
+      } catch { /* Session may already have been removed by the other participant. */ }
+    }
+    const stopIncoming = onSnapshot(query(collection(db, 'p2pSessions'), where('to', '==', userId)), snap => {
+      const now = Date.now()
+      const sessions = snap.docs.map(d => ({ id: d.id, ...d.data() } as Session))
+      sessions.filter(s => typeof s.expiresAt === 'number' && s.expiresAt <= now).forEach(s => void cleanupExpired(s.id))
+      if (alive) setIncoming(sessions.filter(s => s.expiresAt > now && s.chatId === chatId && s.from === otherId && s.status === 'offered'))
     }, () => setError('Не удалось проверить входящие передачи.'))
+    const stopOutgoing = onSnapshot(query(collection(db, 'p2pSessions'), where('from', '==', userId)), snap => {
+      const now = Date.now()
+      snap.docs.forEach(d => { const data = d.data(); if (typeof data.expiresAt === 'number' && data.expiresAt <= now) void cleanupExpired(d.id) })
+    }, () => undefined)
+    return () => { alive = false; stopIncoming(); stopOutgoing() }
   }, [userId, chatId, otherId])
 
   useEffect(() => () => closePeer(), [])
@@ -114,7 +130,7 @@ export default function P2PFileTransfer({ userId, chatId, otherId, otherName }: 
         chatId, from: userId, to: otherId,
         fileName: file.name.slice(0, 255),
         fileType: (file.type || 'application/octet-stream').slice(0, 128),
-        fileSize: file.size, status: 'offered', offer, createdAt: serverTimestamp(),
+        fileSize: file.size, status: 'offered', offer, createdAt: serverTimestamp(), expiresAt: Date.now() + 10 * 60 * 1000,
       })
       batch.set(rateLimit, {
         lastCreatedAt: serverTimestamp(),
