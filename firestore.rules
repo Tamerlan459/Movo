@@ -115,6 +115,9 @@ service cloud.firestore {
       allow delete: if false;
 
       match /messages/{messageId} {
+        function rateLimitPath() {
+          return /databases/$(database)/documents/messageRateLimits/$(request.auth.uid);
+        }
         allow read: if isChatMember(chatId);
 
         allow create: if isChatMember(chatId)
@@ -148,7 +151,13 @@ service cloud.firestore {
           && request.resource.data.readBy is list
           && request.resource.data.readBy.size() == 1
           && request.resource.data.readBy[0] == request.auth.uid
-          && request.resource.data.createdAt == request.time;
+          && request.resource.data.createdAt == request.time
+          && (!exists(rateLimitPath())
+            || get(rateLimitPath()).data.nextAllowedAt <= request.time.toMillis())
+          && getAfter(rateLimitPath()).data.lastSentAt == request.time
+          && getAfter(rateLimitPath()).data.nextAllowedAt is int
+          && getAfter(rateLimitPath()).data.nextAllowedAt >= request.time.toMillis() + 900
+          && getAfter(rateLimitPath()).data.nextAllowedAt <= request.time.toMillis() + 1100;
 
         allow update: if isChatMember(chatId)
           && resource.data.senderId != request.auth.uid
@@ -161,6 +170,24 @@ service cloud.firestore {
 
         allow delete: if false;
       }
+    }
+
+    match /messageRateLimits/{userId} {
+      function validMessageCooldown() {
+        return request.resource.data.keys().hasOnly(['lastSentAt', 'nextAllowedAt'])
+          && request.resource.data.keys().hasAll(['lastSentAt', 'nextAllowedAt'])
+          && request.resource.data.lastSentAt == request.time
+          && request.resource.data.nextAllowedAt is int
+          && request.resource.data.nextAllowedAt >= request.time.toMillis() + 900
+          && request.resource.data.nextAllowedAt <= request.time.toMillis() + 1100;
+      }
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn() && request.auth.uid == userId && validMessageCooldown();
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && resource.data.nextAllowedAt <= request.time.toMillis()
+        && validMessageCooldown();
+      allow delete: if false;
     }
 
     match /officialNews/{postId} {
