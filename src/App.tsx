@@ -5,12 +5,13 @@ import {
   serverTimestamp, setDoc, updateDoc, where, writeBatch, type Timestamp
 } from 'firebase/firestore'
 import {
-  Search, Plus, MoreHorizontal, Phone, Video, Smile, Paperclip,
+  Search, Plus, MoreHorizontal, Phone, Video, Smile,
   Mic, Send, ArrowLeft, Check, CheckCheck, Image, Settings, LogOut,
   MessageCircle, Users, Sparkles, X
 } from 'lucide-react'
 import { auth, db, googleProvider } from './firebase'
 import { decryptForUser, encryptForMembers, getDeviceIdentity } from './e2ee'
+import P2PFileTransfer from './P2PFileTransfer'
 
 type Message = { id: string; senderId: string; text: string; ciphertext?: string; iv?: string; wrappedKeys?: Record<string, { iv: string; ciphertext: string }>; senderPublicKey?: string; readBy?: string[]; createdAt?: Timestamp }
 type Chat = {
@@ -464,7 +465,7 @@ export default function App() {
           </>}
         </div>
         <div className="composer-wrap"><div className="composer">
-          <button className="icon-button attach-button" aria-label="Прикрепить файл" onClick={() => setNotice('Загрузка файлов будет следующим этапом.')}><Paperclip /></button>
+          <P2PFileTransfer userId={user.uid} chatId={active?.id ?? ''} otherId={otherMemberId ?? ''} otherName={active?.name ?? 'собеседник'} />
           <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void sendMessage() }} placeholder={user && active ? 'Написать сообщение...' : 'Сначала войди и открой чат'} disabled={!user || !active} />
           <button className="icon-button" aria-label="Стикеры" onClick={() => setNotice('Стикеры добавим следующим этапом.')}><Smile /></button>
           <button className="icon-button" aria-label="Изображение" onClick={() => setNotice('Отправка изображений будет следующим этапом.')}><Image /></button>
