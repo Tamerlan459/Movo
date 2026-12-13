@@ -146,3 +146,6 @@ button{cursor:pointer}
 .email-auth-submit:disabled{opacity:.55}
 .auth-mode-switch{margin-top:13px;border:0;background:transparent;color:#7162d7;font-size:11px;font-weight:700}
 .auth-error{margin-top:12px;padding:10px 12px;border-radius:11px;background:#fff0f0;color:#b44747;font-size:11px;line-height:1.5;width:100%}
+
+.forgot-password{justify-self:end;border:0;background:transparent;color:#7668d6;font-size:10px;font-weight:700;padding:2px 3px;margin-top:1px}
+.forgot-password:disabled{opacity:.5}
