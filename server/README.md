@@ -113,3 +113,10 @@ The reset URL is built from `FRONTEND_URL` with a `reset_token` query parameter.
 The frontend must provide a reset-password screen that submits this token to
 `POST /v1/auth/password/reset`. Until SMTP is configured, requests intentionally
 return the same generic response but no email can be delivered.
+
+
+## Chatmail Core integration
+
+The container now builds and includes the official `deltachat-rpc-server` from `chatmail/core`. The API exposes `GET /chatmail/healthz` to verify that the binary is installed and runnable. The RPC server uses JSON Lines over standard input/output; it is not exposed directly to browsers.
+
+This is the engine-installation stage, not yet a complete messaging migration. Before enabling user accounts, configure a Chatmail relay/domain and attach durable storage for `DC_ACCOUNTS_PATH`. Do not use an ephemeral container filesystem for account databases or encryption state. The existing PostgreSQL data and message routes remain untouched until the Chatmail account lifecycle, identity mapping, and message/event bridge are implemented and tested.
