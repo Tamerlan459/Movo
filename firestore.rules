@@ -199,6 +199,10 @@ service cloud.firestore {
     }
 
     match /p2pSessions/{sessionId} {
+      function rateLimitPath() {
+        return /databases/$(database)/documents/p2pRateLimits/$(request.auth.uid);
+      }
+
       function sessionParticipant() {
         return signedIn()
           && (resource.data.from == request.auth.uid
@@ -230,7 +234,13 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && exists(/databases/$(database)/documents/chats/$(request.resource.data.chatId))
         && request.auth.uid in get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.members
-        && request.resource.data.to in get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.members;
+        && request.resource.data.to in get(/databases/$(database)/documents/chats/$(request.resource.data.chatId)).data.members
+        && (!exists(rateLimitPath())
+          || get(rateLimitPath()).data.nextAllowedAt <= request.time.toMillis())
+        && getAfter(rateLimitPath()).data.lastCreatedAt == request.time
+        && getAfter(rateLimitPath()).data.nextAllowedAt is int
+        && getAfter(rateLimitPath()).data.nextAllowedAt >= request.time.toMillis() + 25000
+        && getAfter(rateLimitPath()).data.nextAllowedAt <= request.time.toMillis() + 35000;
 
       allow read: if sessionParticipant();
 
@@ -274,6 +284,27 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }
+    }
+
+    match /p2pRateLimits/{userId} {
+      function validP2PCooldown() {
+        return request.resource.data.keys().hasOnly(['lastCreatedAt', 'nextAllowedAt'])
+          && request.resource.data.keys().hasAll(['lastCreatedAt', 'nextAllowedAt'])
+          && request.resource.data.lastCreatedAt == request.time
+          && request.resource.data.nextAllowedAt is int
+          && request.resource.data.nextAllowedAt >= request.time.toMillis() + 25000
+          && request.resource.data.nextAllowedAt <= request.time.toMillis() + 35000;
+      }
+
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && validP2PCooldown();
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && resource.data.nextAllowedAt <= request.time.toMillis()
+        && validP2PCooldown();
+      allow delete: if false;
     }
 
   }
