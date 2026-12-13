@@ -180,7 +180,12 @@ button:active{transform:scale(.96)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
 
-.auth-backdrop{z-index:40;overflow-y:auto}
+.auth-backdrop{z-index:40;overflow-y:auto;display:none}
+.auth-backdrop.auth-visible{display:grid}
+.auth-mode-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:14px 0}
+.auth-mode-tabs button{border:1px solid var(--outline-soft);border-radius:12px;padding:10px 6px;background:var(--surface-container);color:inherit;font-size:11px;font-weight:600}
+.auth-mode-tabs button.mode-active{background:var(--secondary-container);border-color:var(--primary);color:var(--on-primary-container)}
+.auth-config-hint{font-size:11px;color:var(--success);text-align:center;margin:12px 0 0}
 .auth-card{max-height:min(92dvh,760px);overflow-y:auto;text-align:left;width:min(420px,100%);padding:30px}
 .auth-brand-mark{width:54px;height:54px;border-radius:19px;background:var(--primary-container);color:var(--on-primary-container);display:grid;place-items:center;font-size:38px;font-weight:800;margin:0 auto 14px}
 .auth-card>.eyebrow,.auth-card>h2,.auth-description{text-align:center}
