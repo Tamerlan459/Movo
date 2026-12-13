@@ -17,7 +17,7 @@ service cloud.firestore {
         && wrappedKeys[userId].iv is string
         && wrappedKeys[userId].iv.size() == 16
         && wrappedKeys[userId].ciphertext is string
-        && wrappedKeys[userId].ciphertext.size() == 44;
+        && wrappedKeys[userId].ciphertext.size() == 64;
     }
 
     function validProfile(userId) {
