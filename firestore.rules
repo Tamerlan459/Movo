@@ -53,6 +53,7 @@ service cloud.firestore {
         && request.auth.uid == userId
         && validProfile(userId)
         && request.resource.data.uid == resource.data.uid
+        && request.resource.data.e2eePublicKey == resource.data.e2eePublicKey
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedAt'])
           || request.resource.data.updatedAt == request.time)
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSeenAt'])
