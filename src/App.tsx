@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth'
+import { onAuthStateChanged, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, type User } from 'firebase/auth'
 import {
   addDoc, collection, deleteField, doc, getDoc, getDocs, onSnapshot, orderBy, query,
   serverTimestamp, setDoc, updateDoc, where, type Timestamp
@@ -41,6 +41,10 @@ export default function App() {
   const [dialogValue, setDialogValue] = useState('')
   const [profileNickname, setProfileNickname] = useState('')
   const [savingDialog, setSavingDialog] = useState(false)
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
+  const [authEmail, setAuthEmail] = useState('')
+  const [authPassword, setAuthPassword] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
 
   useEffect(() => onAuthStateChanged(auth, async current => {
     setUser(current)
@@ -114,6 +118,29 @@ export default function App() {
     } catch (error) {
       setNotice('Не удалось войти: ' + (error instanceof Error ? error.message : 'ошибка Google'))
     }
+  }
+
+  async function emailLogin(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (authBusy) return
+    setAuthBusy(true)
+    try {
+      if (authMode === 'register') await createUserWithEmailAndPassword(auth, authEmail.trim(), authPassword)
+      else await signInWithEmailAndPassword(auth, authEmail.trim(), authPassword)
+      setNotice('')
+    } catch (error) {
+      const code = (error as { code?: string }).code
+      const messages: Record<string, string> = {
+        'auth/invalid-email': 'Проверь адрес электронной почты.',
+        'auth/user-not-found': 'Аккаунт не найден. Зарегистрируйся.',
+        'auth/wrong-password': 'Неверный пароль.',
+        'auth/email-already-in-use': 'Этот адрес уже зарегистрирован. Войди.',
+        'auth/weak-password': 'Пароль должен содержать минимум 6 символов.',
+        'auth/invalid-credential': 'Неверная почта или пароль.',
+        'auth/operation-not-allowed': 'В Firebase ещё не включён вход по почте и паролю.',
+      }
+      setNotice(messages[code ?? ''] ?? (error instanceof Error ? error.message : 'Ошибка входа'))
+    } finally { setAuthBusy(false) }
   }
 
   async function logout() {
@@ -213,8 +240,16 @@ export default function App() {
           <span className="auth-wall-brand">movo <small>BETA</small></span>
           <div className="auth-wall-orb"><Sparkles size={30} /></div>
           <h1>Общение ближе.</h1>
-          <p>Войди через Google, чтобы пользоваться Movo. Гостевого доступа нет.</p>
+          <p>Войди через Google или почту. Гостевого доступа нет.</p>
           <button className="auth-wall-button" onClick={() => void login()}><span>G</span> Продолжить с Google</button>
+          <div className="auth-divider"><span>или по почте</span></div>
+          <form className="email-auth-form" onSubmit={emailLogin}>
+            <input type="email" required autoComplete="email" value={authEmail} onChange={e => setAuthEmail(e.target.value)} placeholder="Электронная почта" />
+            <input type="password" required minLength={6} autoComplete={authMode === 'register' ? 'new-password' : 'current-password'} value={authPassword} onChange={e => setAuthPassword(e.target.value)} placeholder="Пароль (минимум 6 символов)" />
+            <button className="email-auth-submit" type="submit" disabled={authBusy}>{authBusy ? 'Подождите…' : authMode === 'register' ? 'Создать аккаунт' : 'Войти по почте'}</button>
+          </form>
+          <button className="auth-mode-switch" onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}>{authMode === 'login' ? 'Нет аккаунта? Зарегистрироваться' : 'Уже есть аккаунт? Войти'}</button>
+          {notice && <div className="auth-error">{notice}</div>}
           <small className="auth-wall-foot">Защищённый вход · Без гостевых аккаунтов</small>
         </div>
       </main>
