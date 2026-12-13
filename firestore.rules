@@ -154,7 +154,7 @@ service cloud.firestore {
         && request.auth.uid == '2TygVIVLwAO38ENxWSz5nnNHLdT2'
         && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'text', 'createdAt'])
         && request.resource.data.authorId == request.auth.uid
-        && request.resource.data.authorName == 'Nova'
+        && request.resource.data.authorName == 'Mova'
         && request.resource.data.text is string
         && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 4000
