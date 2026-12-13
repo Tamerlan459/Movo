@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth'
 import {
-  addDoc, collection, doc, getDocs, onSnapshot, orderBy, query,
+  addDoc, collection, deleteField, doc, getDoc, getDocs, onSnapshot, orderBy, query,
   serverTimestamp, setDoc, updateDoc, where, type Timestamp
 } from 'firebase/firestore'
 import {
@@ -37,18 +37,29 @@ export default function App() {
   const [mobileChat, setMobileChat] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
   const [notice, setNotice] = useState('')
+  const [dialog, setDialog] = useState<'new-chat' | 'nickname' | null>(null)
+  const [dialogValue, setDialogValue] = useState('')
+  const [profileNickname, setProfileNickname] = useState('')
+  const [savingDialog, setSavingDialog] = useState(false)
 
   useEffect(() => onAuthStateChanged(auth, async current => {
     setUser(current)
     if (current) {
-      await setDoc(doc(db, 'profiles', current.uid), {
+      const profileRef = doc(db, 'profiles', current.uid)
+      const existing = await getDoc(profileRef)
+      const savedNickname = existing.exists() ? (existing.data().username ?? current.displayName ?? 'Movo user') : (current.displayName ?? 'Movo user')
+      setProfileNickname(savedNickname)
+      await setDoc(profileRef, {
         uid: current.uid,
-        email: current.email?.toLowerCase() ?? '',
+        email: deleteField(),
+        username: savedNickname,
+        usernameLower: savedNickname.trim().toLowerCase(),
         displayName: current.displayName ?? 'Movo user',
         photoURL: current.photoURL ?? '',
         updatedAt: serverTimestamp(),
       }, { merge: true })
     } else {
+      setProfileNickname('')
       setChats([])
       setMessages([])
       setActiveId('')
@@ -130,43 +141,67 @@ export default function App() {
     }
   }
 
-  async function newChat() {
+  function openNewChat() {
     if (!user) {
       setNotice('Сначала войди через Google.')
       return
     }
-    const email = window.prompt('Введи Google-почту собеседника')
-    if (!email?.trim()) return
-    const normalizedEmail = email.trim().toLowerCase()
-    if (normalizedEmail === user.email?.toLowerCase()) {
-      setNotice('Это твой собственный аккаунт.')
-      return
-    }
+    setDialogValue('')
+    setDialog('new-chat')
+  }
+
+  async function submitDialog() {
+    const value = dialogValue.trim()
+    if (!value || !user || savingDialog) return
+    setSavingDialog(true)
     try {
-      const result = await getDocs(query(collection(db, 'profiles'), where('email', '==', normalizedEmail)))
-      if (result.empty) {
-        setNotice('Пользователь пока не входил в Movo. Попроси его сначала войти через Google.')
-        return
+      const normalized = value.toLowerCase()
+      if (dialog === 'nickname') {
+        if (value.length < 3 || value.length > 24) {
+          setNotice('Ник должен содержать от 3 до 24 символов.')
+          return
+        }
+        const matches = await getDocs(query(collection(db, 'profiles'), where('usernameLower', '==', normalized)))
+        if (matches.docs.some(item => item.id !== user.uid)) {
+          setNotice('Этот ник уже занят. Выбери другой.')
+          return
+        }
+        await setDoc(doc(db, 'profiles', user.uid), { username: value, usernameLower: normalized, updatedAt: serverTimestamp() }, { merge: true })
+        setProfileNickname(value)
+        setDialog(null)
+        setNotice('Никнейм обновлён.')
+      } else {
+        if (normalized === profileNickname.toLowerCase()) {
+          setNotice('Это твой собственный ник.')
+          return
+        }
+        const result = await getDocs(query(collection(db, 'profiles'), where('usernameLower', '==', normalized)))
+        if (result.empty) {
+          setNotice('Такого пользователя нет. Проверь никнейм.')
+          return
+        }
+        const other = result.docs[0].data()
+        const members = [user.uid, other.uid].sort()
+        const id = members.join('_')
+        await setDoc(doc(db, 'chats', id), {
+          members,
+          memberNames: {
+            [user.uid]: profileNickname || user.displayName || 'Я',
+            [other.uid]: other.username || other.displayName || 'Movo user',
+          },
+          lastMessage: 'Чат создан. Напиши привет!',
+          updatedAt: serverTimestamp(),
+          createdAt: serverTimestamp(),
+        }, { merge: true })
+        setActiveId(id)
+        setMobileChat(true)
+        setDialog(null)
+        setNotice('')
       }
-      const other = result.docs[0].data()
-      const members = [user.uid, other.uid].sort()
-      const id = members.join('_')
-      const names = {
-        [user.uid]: user.displayName ?? user.email ?? 'Я',
-        [other.uid]: other.displayName ?? normalizedEmail,
-      }
-      await setDoc(doc(db, 'chats', id), {
-        members,
-        memberNames: names,
-        lastMessage: 'Чат создан. Напиши привет!',
-        updatedAt: serverTimestamp(),
-        createdAt: serverTimestamp(),
-      }, { merge: true })
-      setActiveId(id)
-      setMobileChat(true)
-      setNotice('')
     } catch (error) {
-      setNotice('Не удалось создать чат: ' + (error instanceof Error ? error.message : 'ошибка базы'))
+      setNotice('Не удалось выполнить действие: ' + (error instanceof Error ? error.message : 'ошибка базы'))
+    } finally {
+      setSavingDialog(false)
     }
   }
 
@@ -179,7 +214,7 @@ export default function App() {
           <button className="icon-button sidebar-more" aria-label="Дополнительно"><MoreHorizontal /></button>
         </div>
         <div className="search-box"><Search size={18} /><input value={queryText} onChange={e => setQueryText(e.target.value)} placeholder="Поиск чатов" /><kbd>⌘ K</kbd></div>
-        <div className="section-heading"><span>СООБЩЕНИЯ</span><button className="icon-button small" onClick={newChat} aria-label="Новый чат"><Plus size={18} /></button></div>
+        <div className="section-heading"><span>СООБЩЕНИЯ</span><button className="icon-button small" onClick={openNewChat} aria-label="Новый чат"><Plus size={18} /></button></div>
         <div className="chat-list">
           {visibleChats.map(chat => (
             <button key={chat.id} className={`chat-row ${activeId === chat.id ? 'selected' : ''}`} onClick={() => { setActiveId(chat.id); setMobileChat(true) }}>
@@ -192,9 +227,9 @@ export default function App() {
         <div className="sidebar-footer">
           <button className="profile-button" onClick={() => setShowProfile(!showProfile)}>
             <div className="avatar self-avatar">{user?.displayName?.[0] ?? 'M'}</div>
-            <div className="profile-copy"><strong>{user?.displayName ?? 'Гость Movo'}</strong><span>{user?.email ?? 'Не выполнен вход'}</span></div><MoreHorizontal size={19} />
+            <div className="profile-copy"><strong>{user?.displayName ?? 'Гость Movo'}</strong><span>{user ? '@' + (profileNickname || user.displayName || 'movo-user') : 'Не выполнен вход'}</span></div><MoreHorizontal size={19} />
           </button>
-          {showProfile && <div className="profile-menu">{user ? <button onClick={logout}><LogOut size={16} /> Выйти</button> : <button onClick={login}><Sparkles size={16} /> Войти через Google</button>}<button onClick={() => setNotice('Настройки аккаунта скоро появятся.')}><Settings size={16} /> Настройки</button></div>}
+          {showProfile && <div className="profile-menu">{user ? <button onClick={logout}><LogOut size={16} /> Выйти</button> : <button onClick={login}><Sparkles size={16} /> Войти через Google</button>}<button onClick={() => { setDialogValue(profileNickname || user?.displayName || ''); setDialog('nickname'); setShowProfile(false) }}><Settings size={16} /> Настройки</button></div>}
         </div>
       </aside>
 
@@ -205,7 +240,7 @@ export default function App() {
           <div className="header-actions"><button className="icon-button" aria-label="Аудиозвонок" onClick={() => setNotice('Звонки подключим позже.')}><Phone /></button><button className="icon-button" aria-label="Видеозвонок" onClick={() => setNotice('Видеозвонки подключим позже.')}><Video /></button><button className="icon-button" aria-label="Ещё"><MoreHorizontal /></button></div>
         </header>
         <div className="message-area">
-          {!user ? <div className="empty-search">Войди через Google, чтобы пользоваться Movo.</div> : !active ? <div className="empty-search">У тебя пока нет чатов. Нажми + и введи почту собеседника.</div> : <>
+          {!user ? <div className="empty-search">Войди через Google, чтобы пользоваться Movo.</div> : !active ? <div className="empty-search">У тебя пока нет чатов. Нажми + и введи ник собеседника.</div> : <>
             <div className="date-divider"><span>Сообщения</span></div>
             {messages.map(message => <div key={message.id} className={`message-line ${message.senderId === user.uid ? 'mine' : ''}`}><div className={`bubble ${message.senderId === user.uid ? 'my-bubble' : ''}`}><p>{message.text}</p><div className="bubble-meta"><time>{timeLabel(message.createdAt)}</time>{message.senderId === user.uid && <CheckCheck size={15} />}</div></div></div>)}
             {messages.length === 0 && <div className="empty-search">Начни разговор первым сообщением.</div>}
@@ -228,11 +263,23 @@ export default function App() {
         <div className="feature-list">
           <div><span className="feature-icon"><MessageCircle size={18} /></span><span><strong>Сообщения</strong><small>Общайся в реальном времени</small></span></div>
           <div><span className="feature-icon"><Mic size={18} /></span><span><strong>Голосовые</strong><small>Говори, а не только печатай</small></span></div>
-          <div><span className="feature-icon"><Users size={18} /></span><span><strong>Свои люди</strong><small>Личные чаты по почте</small></span></div>
+          <div><span className="feature-icon"><Users size={18} /></span><span><strong>Свои люди</strong><small>Находи людей по никнейму</small></span></div>
         </div>
-        <div className="login-card"><div className="login-card-icon"><Sparkles size={18} /></div><strong>{user ? 'Ты в Movo' : 'Начни с Google'}</strong><p>{user ? user.email : 'Войди, чтобы синхронизировать чаты на всех устройствах.'}</p><button className="google-button" onClick={() => void login()}><span className="google-g">G</span>{user ? 'Аккаунт подключён' : 'Продолжить с Google'}</button></div>
+        <div className="login-card"><div className="login-card-icon"><Sparkles size={18} /></div><strong>{user ? 'Ты в Movo' : 'Начни с Google'}</strong><p>{user ? 'Твой профиль виден по никнейму, почта скрыта.' : 'Войди, чтобы синхронизировать чаты на всех устройствах.'}</p><button className="google-button" onClick={() => void login()}><span className="google-g">G</span>{user ? 'Аккаунт подключён' : 'Продолжить с Google'}</button></div>
         <div className="info-footer">Movo <span>•</span> Сделано для общения</div>
       </aside>
+      {dialog && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setDialog(null) }}>
+        <form className="movo-modal" onSubmit={e => { e.preventDefault(); void submitDialog() }}>
+          <button type="button" className="modal-close" onClick={() => setDialog(null)} aria-label="Закрыть"><X size={18} /></button>
+          <div className="modal-icon">{dialog === 'new-chat' ? <MessageCircle size={23} /> : <Sparkles size={23} />}</div>
+          <span className="modal-eyebrow">{dialog === 'new-chat' ? 'НОВОЕ ОБЩЕНИЕ' : 'ТВОЙ ПРОФИЛЬ'}</span>
+          <h2>{dialog === 'new-chat' ? 'Найти человека' : 'Твой никнейм'}</h2>
+          <p>{dialog === 'new-chat' ? 'Введи уникальный ник собеседника. Почта останется скрытой.' : 'Так тебя будут находить в Movo. Почта другим пользователям не показывается.'}</p>
+          <label htmlFor="movo-nickname">{dialog === 'new-chat' ? 'Ник собеседника' : 'Твой ник'}</label>
+          <div className="nickname-input"><span>@</span><input id="movo-nickname" autoFocus value={dialogValue} onChange={e => setDialogValue(e.target.value)} placeholder="например, tamerlan" maxLength={24} /></div>
+          <div className="modal-actions"><button type="button" className="modal-cancel" onClick={() => setDialog(null)}>Отмена</button><button type="submit" className="modal-submit" disabled={!dialogValue.trim() || savingDialog}>{savingDialog ? 'Сохраняю…' : dialog === 'new-chat' ? 'Найти' : 'Сохранить'}</button></div>
+        </form>
+      </div>}
       {notice && <div className="toast" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Закрыть"><X size={16} /></button></div>}
     </main>
   )
