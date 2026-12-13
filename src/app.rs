@@ -83,6 +83,14 @@ pub fn App() -> impl IntoView {
     let (auth_token, set_auth_token) = signal(String::new());
     let (auth_busy, set_auth_busy) = signal(false);
     let (auth_message, set_auth_message) = signal(String::new());
+    if let Some(token) = web_sys::window()
+        .and_then(|window| window.location().search().ok())
+        .and_then(|query| query.trim_start_matches("?").split('&').find_map(|part| part.strip_prefix("reset_token=").map(str::to_owned)))
+    {
+        set_auth_token.set(token);
+        set_auth_mode.set("reset".to_string());
+        set_show_auth.set(true);
+    }
 
     let send_preview = move || {
         let text = draft.get().trim().to_string();
@@ -283,7 +291,7 @@ pub fn App() -> impl IntoView {
                                 _ => Err("Неизвестное действие".to_string()),
                             };
                             match result {
-                                Ok(_) if mode == "forgot" => set_auth_message.set("Если аккаунт существует, письмо отправлено. Проверьте почту.".to_string()),
+                                Ok(_) if mode == "forgot" => set_auth_message.set("Если аккаунт существует и почта настроена, ссылка придёт на вашу почту.".to_string()),
                                 Ok(_) if mode == "reset" => {
                                     set_auth_message.set("Пароль изменён. Теперь войдите с новым паролем.".to_string());
                                     set_auth_mode.set("login".to_string());
