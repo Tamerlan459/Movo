@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app'
-import { initializeAuth, browserLocalPersistence, GoogleAuthProvider } from 'firebase/auth'
+import { getAuth, GoogleAuthProvider } from 'firebase/auth'
 import { getFirestore } from 'firebase/firestore'
 import { getStorage } from 'firebase/storage'
 
@@ -15,7 +15,8 @@ const config = {
 
 export const firebaseReady = true
 export const app = initializeApp(config)
-export const auth = initializeAuth(app, { persistence: browserLocalPersistence })
+// getAuth uses Firebase's standard browser persistence (local storage) by default.
+export const auth = getAuth(app)
 export const db = getFirestore(app)
 export const storage = getStorage(app)
 export const googleProvider = new GoogleAuthProvider()
