@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: movo-api
+    runtime: docker
+    region: frankfurt
+    plan: free
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    healthCheckPath: /readyz
+    autoDeploy: true
+    envVars:
+      - key: BIND_ADDR
+        value: 0.0.0.0:10000
+      - key: WEB_ORIGIN
+        value: https://tamerlan459.github.io
+      - key: FRONTEND_URL
+        value: https://tamerlan459.github.io/Movo/
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
