@@ -102,3 +102,25 @@ button{cursor:pointer}
 .back-button{display:none}
 @media(max-width:1100px){.app-shell{grid-template-columns:270px minmax(340px,1fr);}.info-panel{display:none}}
 @media(max-width:650px){.app-shell{height:100dvh;min-height:540px;padding:0;display:block}.sidebar,.conversation{height:100dvh;border:0;border-radius:0}.sidebar{padding:17px 13px 10px}.conversation{display:none}.conversation.show-mobile{display:flex}.sidebar.hide-mobile{display:none}.conversation-header{height:68px;padding:0 12px}.back-button{display:grid}.header-actions{gap:0}.message-area{padding:20px 5%}.composer-wrap{padding:12px 12px 15px}.bubble{max-width:84%}.composer-hint{display:none}}
+
+/* Movo privacy + custom dialogs */
+.modal-backdrop{position:fixed;inset:0;background:rgba(25,21,43,.42);backdrop-filter:blur(9px);display:grid;place-items:center;padding:20px;z-index:30;animation:modalFade .18s ease-out}
+.movo-modal{position:relative;width:min(100%,410px);background:linear-gradient(145deg,#fff 0%,#fbfaff 100%);border:1px solid #ffffffc9;border-radius:26px;padding:30px;box-shadow:0 28px 90px rgba(30,22,65,.24);animation:modalRise .22s ease-out}
+.modal-close{position:absolute;right:17px;top:17px;width:34px;height:34px;border:0;border-radius:11px;background:#f3f1fa;color:#777;display:grid;place-items:center}
+.modal-icon{width:52px;height:52px;border-radius:17px;background:linear-gradient(145deg,#eeeaff,#dcd5ff);color:#6e5cda;display:grid;place-items:center;margin-bottom:19px;box-shadow:0 8px 20px #7664d51c}
+.modal-eyebrow{font-size:9px;font-weight:800;letter-spacing:1.5px;color:#887bd7}
+.movo-modal h2{font:800 23px Manrope,sans-serif;letter-spacing:-.7px;margin:8px 0}
+.movo-modal p{font-size:12px;line-height:1.6;color:#918e9e;margin:0 0 22px}
+.movo-modal label{display:block;font-size:11px;font-weight:700;color:#55515f;margin-bottom:8px}
+.nickname-input{height:49px;border:1px solid #e9e6f2;border-radius:14px;background:#faf9fd;display:flex;align-items:center;gap:8px;padding:0 14px;color:#8b7cdb}
+.nickname-input:focus-within{border-color:#a89ce9;box-shadow:0 0 0 3px #7869dc16}
+.nickname-input span{font-size:14px;font-weight:700}
+.nickname-input input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:#373440;font-size:13px}
+.modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:23px}
+.modal-actions button{height:42px;border-radius:12px;padding:0 17px;font-size:11px;font-weight:700}
+.modal-cancel{border:1px solid #eceaf2;background:white;color:#777}
+.modal-submit{border:0;background:#7062dc;color:white;box-shadow:0 6px 14px #7062dc33}
+.modal-submit:disabled{opacity:.5;cursor:not-allowed}
+@keyframes modalFade{from{opacity:0}to{opacity:1}}
+@keyframes modalRise{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(max-width:650px){.movo-modal{padding:25px 22px;border-radius:23px}.movo-modal h2{font-size:21px}}
