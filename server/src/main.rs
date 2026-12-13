@@ -1,6 +1,7 @@
 mod auth;
 mod config;
 mod db;
+mod chatmail;
 
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -108,6 +109,7 @@ async fn main() -> anyhow::Result<()> {
     let app = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
+        .route("/chatmail/healthz", get(chatmail::healthz))
         .merge(auth::router())
         .with_state(state)
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
