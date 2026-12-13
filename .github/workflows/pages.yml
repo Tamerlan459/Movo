@@ -43,7 +43,7 @@ jobs:
 
       - name: Build site
         env:
-          MOVO_API_URL: ${{ vars.MOVO_API_URL }}
+          MOVO_API_URL: ${{ vars.MOVO_API_URL || 'https://movo-api-rw6x.onrender.com' }}
         run: trunk build --release --public-url "/Movo/"
 
       - uses: actions/upload-pages-artifact@v3
