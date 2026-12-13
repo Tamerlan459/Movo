@@ -1,48 +1,45 @@
 # Movo
 
-**Movo** — веб-мессенджер для общения с людьми по всему миру. Проект построен на React, TypeScript, Vite и Firebase.
+Movo is being rebuilt as a Rust-based messenger. The migration is developed on the `rust-rebuild` branch; the existing `main` branch remains the legacy Firebase application until feature parity and data migration are verified.
 
-🌐 **Сайт:** https://tamerlan459.github.io/Movo/
+## New architecture
 
-## Возможности
+- **Web:** Leptos + WebAssembly, built with Trunk.
+- **API:** Axum on Tokio.
+- **Database:** PostgreSQL with SQLx migrations.
+- **Realtime:** WebSocket (implementation phase).
+- **Authentication:** Google OAuth / OpenID Connect only. No Firebase Authentication.
+- **Files:** planned S3-compatible object storage, with P2P transfer retained where appropriate.
+- **Privacy:** end-to-end encrypted message payloads; the server stores ciphertext and wrapped content keys.
 
-- Вход через Google и электронную почту с паролем
-- Восстановление пароля
-- Профиль с уникальным никнеймом
-- Поиск пользователей по никнейму и создание личных чатов
-- Обмен текстовыми сообщениями в реальном времени
-- Синхронизация чатов между устройствами через Cloud Firestore
-- Адаптивный интерфейс для компьютеров и телефонов
+Google is used only as the identity provider. User profiles, sessions, chats, messages, presence, official news, rate limits, and transfer signaling belong to Movo's own backend.
 
-## Технологии
+## Repository layout
 
-- React + TypeScript
-- Vite
-- Firebase Authentication
-- Cloud Firestore
-- GitHub Actions + GitHub Pages
+- `server/` - Axum API and PostgreSQL migrations.
+- `web/` - Leptos browser client.
+- `src/` - legacy client retained during migration for reference and data/feature parity checks.
 
-## Локальный запуск
+## Local development
+
+Requirements: stable Rust, PostgreSQL, and Trunk.
 
 ```bash
-npm install
-npm run dev
+cp .env.example .env
+# Create a PostgreSQL database and set DATABASE_URL in .env
+cargo run -p movo-server
 ```
 
-## Настройка Firebase
+In another terminal:
 
-Для собственного развёртывания:
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install trunk
+trunk serve
+```
 
-1. Создай проект Firebase и добавь Web-приложение.
-2. Включи Google и Email/Password в Authentication → Sign-in method.
-3. Создай базу Cloud Firestore.
-4. Добавь домен сайта в Authentication → Settings → Authorized domains.
-5. Опубликуй правила из файла `firestore.rules` в Firestore Database → Rules.
+The API health endpoint is `GET /health`. The browser client is an initial scaffold; Google OAuth, session handling, chat APIs, WebSocket messaging, P2P signaling, and S3 integration are not yet implemented.
 
-Текущая конфигурация Firebase для проекта находится в `src/firebase.ts`. Firebase Web API key предназначен для клиентского приложения; доступ к данным должен ограничиваться правилами Firestore.
+## Migration safety
 
-## Публикация
-
-GitHub Actions автоматически собирает и публикует сайт через GitHub Pages при обновлении ветки `main`.
-
-Исходный код: https://github.com/Tamerlan459/Movo
+Do not delete or disable the Firebase project while migration is in progress. Existing Firebase users and records must be exported, mapped to stable Movo UUIDs, and imported. Existing E2EE private keys are device-held and must not be replaced or uploaded to the server. The legacy app stays available until the new app has passed integration tests.
