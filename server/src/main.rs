@@ -19,6 +19,10 @@ struct AppState {
     db: PgPool,
     web_origin: axum::http::HeaderValue,
     cookie_secure: bool,
+    google_client_id: Option<String>,
+    google_client_secret: Option<String>,
+    google_redirect_uri: Option<String>,
+    frontend_url: String,
 }
 
 #[derive(Serialize)]
@@ -68,6 +72,10 @@ async fn main() -> anyhow::Result<()> {
         db: pool,
         web_origin: config.web_origin.clone(),
         cookie_secure: config.cookie_secure,
+        google_client_id: config.google_client_id.clone(),
+        google_client_secret: config.google_client_secret.clone(),
+        google_redirect_uri: config.google_redirect_uri.clone(),
+        frontend_url: config.frontend_url.clone(),
     };
 
     let cors = CorsLayer::new()

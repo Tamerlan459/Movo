@@ -3,9 +3,9 @@ use argon2::{
     Algorithm, Argon2, Params, Version,
 };
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -63,6 +63,8 @@ pub fn router() -> Router<AppState> {
         .route("/v1/auth/login", post(login))
         .route("/v1/auth/logout", post(logout))
         .route("/v1/auth/me", get(me))
+        .route("/v1/auth/google", get(google_start))
+        .route("/v1/auth/google/callback", get(google_callback))
 }
 
 fn json_error(status: StatusCode, message: &'static str) -> ApiError {
@@ -231,7 +233,7 @@ async fn current_user(pool: &PgPool, headers: &HeaderMap) -> Result<UserResponse
 fn set_cookie(response: &mut Response, value: String) -> Result<(), ApiError> {
     let cookie = HeaderValue::from_str(&value)
         .map_err(|_| json_error(StatusCode::INTERNAL_SERVER_ERROR, "cookie_error"))?;
-    response.headers_mut().insert(header::SET_COOKIE, cookie);
+    response.headers_mut().append(header::SET_COOKIE, cookie);
     Ok(())
 }
 
@@ -479,4 +481,198 @@ mod tests {
         assert_ne!(hash_token(token), token.as_bytes());
         assert_eq!(hash_token(token), hash_token(token));
     }
+}
+
+
+const OAUTH_STATE_COOKIE: &str = "movo_google_state";
+const OAUTH_VERIFIER_COOKIE: &str = "movo_google_verifier";
+
+#[derive(Deserialize)]
+struct GoogleCallback {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GoogleTokenResponse {
+    access_token: String,
+}
+
+#[derive(Deserialize)]
+struct GoogleProfile {
+    sub: String,
+    email: String,
+    email_verified: bool,
+    name: Option<String>,
+    picture: Option<String>,
+}
+
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    let cookie = headers.get(header::COOKIE)?.to_str().ok()?;
+    cookie.split(';').find_map(|part| {
+        let (key, value) = part.trim().split_once('=')?;
+        (key == name && !value.is_empty()).then(|| value.to_owned())
+    })
+}
+
+fn temporary_cookie(name: &str, value: &str, secure: bool) -> String {
+    let secure_flag = if secure { "; Secure" } else { "" };
+    format!("{name}={value}; Path=/v1/auth/google; Max-Age=600; HttpOnly; SameSite=Lax{secure_flag}")
+}
+
+fn clear_temporary_cookie(name: &str, secure: bool) -> String {
+    let secure_flag = if secure { "; Secure" } else { "" };
+    format!("{name}=; Path=/v1/auth/google; Max-Age=0; HttpOnly; SameSite=Lax{secure_flag}")
+}
+
+fn frontend_redirect(state: &AppState, result: &str) -> Redirect {
+    let mut url = url::Url::parse(&state.frontend_url)
+        .unwrap_or_else(|_| url::Url::parse("https://example.invalid").expect("static URL"));
+    url.query_pairs_mut().append_pair("google_auth", result);
+    Redirect::temporary(url.as_str())
+}
+
+async fn google_start(State(state): State<AppState>) -> Result<Response, ApiError> {
+    let client_id = state.google_client_id.as_deref()
+        .ok_or_else(|| json_error(StatusCode::SERVICE_UNAVAILABLE, "google_oauth_not_configured"))?;
+    let redirect_uri = state.google_redirect_uri.as_deref()
+        .ok_or_else(|| json_error(StatusCode::SERVICE_UNAVAILABLE, "google_oauth_not_configured"))?;
+
+    let mut random_state = [0_u8; 32];
+    let mut random_verifier = [0_u8; 32];
+    OsRng.fill_bytes(&mut random_state);
+    OsRng.fill_bytes(&mut random_verifier);
+    let state_token = URL_SAFE_NO_PAD.encode(random_state);
+    let verifier = URL_SAFE_NO_PAD.encode(random_verifier);
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+
+    let mut url = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
+        .map_err(|_| json_error(StatusCode::INTERNAL_SERVER_ERROR, "oauth_url_error"))?;
+    url.query_pairs_mut()
+        .append_pair("client_id", client_id)
+        .append_pair("redirect_uri", redirect_uri)
+        .append_pair("response_type", "code")
+        .append_pair("scope", "openid email profile")
+        .append_pair("state", &state_token)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("prompt", "select_account");
+
+    let mut response = Redirect::temporary(url.as_str()).into_response();
+    set_cookie(&mut response, temporary_cookie(OAUTH_STATE_COOKIE, &state_token, state.cookie_secure))?;
+    set_cookie(&mut response, temporary_cookie(OAUTH_VERIFIER_COOKIE, &verifier, state.cookie_secure))?;
+    Ok(response)
+}
+
+async fn google_callback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<GoogleCallback>,
+) -> Result<Response, ApiError> {
+    let fail = |reason: &'static str| {
+        let mut response = frontend_redirect(&state, reason).into_response();
+        let _ = set_cookie(&mut response, clear_temporary_cookie(OAUTH_STATE_COOKIE, state.cookie_secure));
+        let _ = set_cookie(&mut response, clear_temporary_cookie(OAUTH_VERIFIER_COOKIE, state.cookie_secure));
+        response
+    };
+
+    if query.error.is_some() {
+        return Ok(fail("cancelled"));
+    }
+    let Some(code) = query.code else { return Ok(fail("invalid_callback")); };
+    let Some(returned_state) = query.state else { return Ok(fail("invalid_callback")); };
+    let Some(saved_state) = cookie_value(&headers, OAUTH_STATE_COOKIE) else { return Ok(fail("state_mismatch")); };
+    let Some(verifier) = cookie_value(&headers, OAUTH_VERIFIER_COOKIE) else { return Ok(fail("state_mismatch")); };
+    if returned_state != saved_state {
+        return Ok(fail("state_mismatch"));
+    }
+
+    let (Some(client_id), Some(client_secret), Some(redirect_uri)) = (
+        state.google_client_id.as_deref(),
+        state.google_client_secret.as_deref(),
+        state.google_redirect_uri.as_deref(),
+    ) else {
+        return Ok(fail("not_configured"));
+    };
+
+    let client = reqwest::Client::new();
+    let token_response = client.post("https://oauth2.googleapis.com/token")
+        .form(&[
+            ("code", code.as_str()),
+            ("client_id", client_id),
+            ("client_secret", client_secret),
+            ("redirect_uri", redirect_uri),
+            ("grant_type", "authorization_code"),
+            ("code_verifier", verifier.as_str()),
+        ])
+        .send().await
+        .map_err(|error| { tracing::error!(%error, "Google token exchange failed"); json_error(StatusCode::BAD_GATEWAY, "google_exchange_failed") })?;
+
+    if !token_response.status().is_success() {
+        return Ok(fail("google_exchange_failed"));
+    }
+    let token: GoogleTokenResponse = token_response.json().await
+        .map_err(|error| { tracing::error!(%error, "Google token response invalid"); json_error(StatusCode::BAD_GATEWAY, "google_response_invalid") })?;
+
+    let profile_response = client.get("https://openidconnect.googleapis.com/v1/userinfo")
+        .bearer_auth(&token.access_token)
+        .send().await
+        .map_err(|error| { tracing::error!(%error, "Google userinfo request failed"); json_error(StatusCode::BAD_GATEWAY, "google_profile_failed") })?;
+    if !profile_response.status().is_success() {
+        return Ok(fail("google_profile_failed"));
+    }
+    let profile: GoogleProfile = profile_response.json().await
+        .map_err(|error| { tracing::error!(%error, "Google userinfo response invalid"); json_error(StatusCode::BAD_GATEWAY, "google_profile_invalid") })?;
+    if !profile.email_verified || profile.sub.is_empty() {
+        return Ok(fail("email_not_verified"));
+    }
+    let email = normalize_email(&profile.email)?;
+    let display_name = profile.name.as_deref().unwrap_or("Movo user").trim();
+    let display_name = if display_name.is_empty() { "Movo user" } else { display_name };
+    let display_name = display_name.chars().take(80).collect::<String>();
+
+    let existing = sqlx::query_scalar::<_, Uuid>(
+        "SELECT user_id FROM auth_identities WHERE provider = 'google' AND provider_subject = $1"
+    )
+    .bind(&profile.sub)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|error| { tracing::error!(%error, "Google identity lookup failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+
+    let user_id = if let Some(user_id) = existing {
+        user_id
+    } else {
+        let mut tx = state.db.begin().await
+            .map_err(|error| { tracing::error!(%error, "Google registration transaction failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+        let created = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO users (email, display_name, avatar_url) VALUES ($1, $2, $3) RETURNING id"
+        )
+        .bind(&email)
+        .bind(&display_name)
+        .bind(profile.picture.as_deref())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|error| {
+            if error.as_database_error().is_some_and(|db| db.code().as_deref() == Some("23505")) {
+                json_error(StatusCode::CONFLICT, "google_email_already_registered")
+            } else {
+                tracing::error!(%error, "Google user creation failed");
+                json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+            }
+        })?;
+        sqlx::query("INSERT INTO auth_identities (user_id, provider, provider_subject) VALUES ($1, 'google', $2)")
+            .bind(created).bind(&profile.sub).execute(&mut *tx).await
+            .map_err(|error| { tracing::error!(%error, "Google identity creation failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+        tx.commit().await
+            .map_err(|error| { tracing::error!(%error, "Google registration commit failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
+        created
+    };
+
+    let token = create_session(&state.db, user_id).await?;
+    let mut response = frontend_redirect(&state, "success").into_response();
+    set_cookie(&mut response, session_cookie(&token, state.cookie_secure))?;
+    set_cookie(&mut response, clear_temporary_cookie(OAUTH_STATE_COOKIE, state.cookie_secure))?;
+    set_cookie(&mut response, clear_temporary_cookie(OAUTH_VERIFIER_COOKIE, state.cookie_secure))?;
+    Ok(response)
 }

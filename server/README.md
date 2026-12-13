@@ -50,3 +50,20 @@ serve the API only over HTTPS in production.
 Never commit `.env`, database passwords, OAuth client secrets, session tokens,
 or private encryption keys. Production secrets belong in the hosting provider's
 secret manager.
+
+## Google OAuth
+
+Google sign-in endpoints:
+
+- `GET /v1/auth/google` starts the authorization-code flow.
+- `GET /v1/auth/google/callback` validates the one-time state cookie, PKCE verifier,
+  exchanges the code server-side, and reads the verified Google profile.
+- A verified Google identity creates an account and server session. Existing email
+  accounts are not silently linked; the user must use the existing sign-in method.
+
+Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, and
+`FRONTEND_URL` in the API host's secret/configuration settings. Register the exact
+callback URL in Google Cloud Console. Keep the client secret only on the API server.
+
+Google OAuth remains unavailable until those provider credentials and a deployed API
+callback URL are configured. This repository does not contain credentials.
