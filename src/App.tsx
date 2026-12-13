@@ -353,16 +353,20 @@ export default function App() {
         const other = result.docs[0].data()
         const members = [user.uid, other.uid].sort()
         const id = members.join('_')
-        await setDoc(doc(db, 'chats', id), {
-          members,
-          memberNames: {
-            [user.uid]: profileNickname || user.displayName || 'Я',
-            [other.uid]: other.username || other.displayName || 'Movo user',
-          },
-          lastMessage: 'Чат создан. Напиши привет!',
-          updatedAt: serverTimestamp(),
-          createdAt: serverTimestamp(),
-        }, { merge: true })
+        const chatRef = doc(db, 'chats', id)
+        const existingChat = await getDoc(chatRef)
+        if (!existingChat.exists()) {
+          await setDoc(chatRef, {
+            members,
+            memberNames: {
+              [user.uid]: profileNickname || user.displayName || 'Я',
+              [other.uid]: other.username || other.displayName || 'Movo user',
+            },
+            lastMessage: 'Чат создан. Напиши привет!',
+            updatedAt: serverTimestamp(),
+            createdAt: serverTimestamp(),
+          })
+        }
         setActiveId(id)
         setMobileChat(true)
         setDialog(null)
