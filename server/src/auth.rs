@@ -48,6 +48,7 @@ struct ErrorResponse {
     error: &'static str,
 }
 
+#[derive(Debug)]
 struct ApiError(StatusCode, &'static str);
 
 impl IntoResponse for ApiError {
