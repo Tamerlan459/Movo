@@ -120,3 +120,8 @@ return the same generic response but no email can be delivered.
 The container now includes the official, checksum-verified `deltachat-rpc-server` release from `chatmail/core`. The API exposes `GET /chatmail/healthz` to verify the binary and account-directory availability. The RPC server uses JSON Lines over standard input/output; it is not exposed directly to browsers. The image sets `DC_ACCOUNTS_PATH=/var/lib/movo/chatmail`.
 
 This is the engine-installation stage, not yet a complete messaging migration. Before enabling user accounts, configure a Chatmail relay/domain and attach durable storage for `DC_ACCOUNTS_PATH`. The current Render service is on the Free plan, which has no persistent disk; its account directory is ephemeral and must be treated as a development-only check. Do not create real user accounts or store encryption state there. Move the API to a host with a persistent volume before activating Chatmail accounts. The existing PostgreSQL data and message routes remain untouched until the Chatmail account lifecycle, identity mapping, and message/event bridge are implemented and tested.
+
+
+## Chatmail deployment
+
+See [CHATMAIL-DEPLOYMENT.md](CHATMAIL-DEPLOYMENT.md) for the required relay, domain, and persistent-storage setup before enabling accounts.
