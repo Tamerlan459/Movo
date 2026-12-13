@@ -6,7 +6,7 @@ import {
 } from 'firebase/firestore'
 import {
   Search, Plus, MoreHorizontal, Phone, Video, Smile, Paperclip,
-  Mic, Send, ArrowLeft, CheckCheck, Image, Settings, LogOut,
+  Mic, Send, ArrowLeft, Check, CheckCheck, Image, Settings, LogOut,
   MessageCircle, Users, Sparkles, X
 } from 'lucide-react'
 import { auth, db, googleProvider } from './firebase'
@@ -34,7 +34,7 @@ export default function App() {
   const [activeId, setActiveId] = useState('')
   const [messages, setMessages] = useState<Message[]>([])
   const [activeOnline, setActiveOnline] = useState(false)
-  const [activeLastSeen, setActiveLastSeen] = useState('')
+  const [activeOnlineUntil, setActiveOnlineUntil] = useState(0)
   const [draft, setDraft] = useState('')
   const [queryText, setQueryText] = useState('')
   const [mobileChat, setMobileChat] = useState(false)
@@ -167,18 +167,23 @@ export default function App() {
   useEffect(() => {
     if (!user || !otherMemberId) {
       setActiveOnline(false)
-      setActiveLastSeen('')
+      setActiveOnlineUntil(0)
       return
     }
     return onSnapshot(doc(db, 'profiles', otherMemberId), snapshot => {
       const data = snapshot.data()
-      const online = typeof data?.onlineUntil === 'number' && data.onlineUntil > Date.now()
-      setActiveOnline(online)
-      if (!online && data?.lastSeenAt?.toDate) {
-        setActiveLastSeen(data.lastSeenAt.toDate().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }))
-      } else setActiveLastSeen('')
-    }, () => { setActiveOnline(false); setActiveLastSeen('') })
+      const until = typeof data?.onlineUntil === 'number' ? data.onlineUntil : 0
+      setActiveOnlineUntil(until)
+      setActiveOnline(until > Date.now())
+    }, () => { setActiveOnline(false); setActiveOnlineUntil(0) })
   }, [user, otherMemberId])
+
+  useEffect(() => {
+    const refreshPresence = () => setActiveOnline(activeOnlineUntil > Date.now())
+    refreshPresence()
+    const timer = window.setInterval(refreshPresence, 5000)
+    return () => window.clearInterval(timer)
+  }, [activeOnlineUntil])
 
   const visibleChats = useMemo(
     () => chats.filter(chat => chat.name.toLowerCase().includes(queryText.toLowerCase())),
@@ -447,13 +452,13 @@ export default function App() {
       <section className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
         <header className="conversation-header">
           <button className="icon-button back-button" onClick={() => setMobileChat(false)} aria-label="Назад"><ArrowLeft /></button>
-          {active && <><div className="avatar header-avatar" style={{ background: active.color }}>{active.avatar}</div><div className="header-person"><strong>{active.name}</strong><span className={activeOnline ? 'presence-online' : 'presence-offline'}><i />{activeOnline ? 'В сети' : activeLastSeen ? `Был(а) в сети в ${activeLastSeen}` : 'Не в сети'}</span></div></>}
+          {active && <><div className="avatar header-avatar" style={{ background: active.color }}>{active.avatar}</div><div className="header-person"><strong>{active.name}</strong><span className={activeOnline ? 'presence-online' : 'presence-offline'}><i />{activeOnline ? 'В сети' : 'Не в сети'}</span></div></>}
           <div className="header-actions"><button className="icon-button" aria-label="Аудиозвонок" onClick={() => setNotice('Звонки подключим позже.')}><Phone /></button><button className="icon-button" aria-label="Видеозвонок" onClick={() => setNotice('Видеозвонки подключим позже.')}><Video /></button><button className="icon-button" aria-label="Ещё"><MoreHorizontal /></button></div>
         </header>
         <div className="message-area">
           {!user ? <div className="empty-search">Войди через Google, чтобы пользоваться Movo.</div> : !active ? <div className="empty-search">У тебя пока нет чатов. Нажми + и введи ник собеседника.</div> : <>
             <div className="date-divider"><span>Сообщения</span></div>
-            {messages.map(message => <div key={message.id} className={`message-line ${message.senderId === user.uid ? 'mine' : ''}`}><div className={`bubble ${message.senderId === user.uid ? 'my-bubble' : ''}`}><p>{message.text}</p><div className="bubble-meta"><time>{timeLabel(message.createdAt)}</time>{message.senderId === user.uid && <span className={`read-status ${message.readBy?.some(id => id !== user.uid) ? 'is-read' : ''}`} title={message.readBy?.some(id => id !== user.uid) ? 'Прочитано' : 'Отправлено'}><CheckCheck size={15} /><small>{message.readBy?.some(id => id !== user.uid) ? 'Прочитано' : 'Отправлено'}</small></span>}</div></div></div>)}
+            {messages.map(message => <div key={message.id} className={`message-line ${message.senderId === user.uid ? 'mine' : ''}`}><div className={`bubble ${message.senderId === user.uid ? 'my-bubble' : ''}`}><p>{message.text}</p><div className="bubble-meta"><time>{timeLabel(message.createdAt)}</time>{message.senderId === user.uid && <span className={`read-status ${message.readBy?.some(id => id !== user.uid) ? 'is-read' : 'is-sent'}`} title={message.readBy?.some(id => id !== user.uid) ? 'Прочитано' : 'Не прочитано'}>{message.readBy?.some(id => id !== user.uid) ? <CheckCheck size={17} /> : <Check size={17} />}</span>}</div></div></div>)}
             {messages.length === 0 && <div className="empty-search">Начни разговор первым сообщением.</div>}
             <div className="encryption-note"><Sparkles size={14} /> Сквозное шифрование AES-256-GCM · ECDH P-256</div>
           </>}
