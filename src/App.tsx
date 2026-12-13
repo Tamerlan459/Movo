@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { onAuthStateChanged, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, verifyPasswordResetCode, confirmPasswordReset, signOut, type User } from 'firebase/auth'
 import {
   addDoc, collection, deleteField, doc, getDoc, getDocs, onSnapshot, orderBy, query,
-  serverTimestamp, setDoc, updateDoc, where, type Timestamp
+  serverTimestamp, setDoc, updateDoc, where, writeBatch, type Timestamp
 } from 'firebase/firestore'
 import {
   Search, Plus, MoreHorizontal, Phone, Video, Smile, Paperclip,
@@ -211,18 +211,25 @@ export default function App() {
     if (!text || !user || !activeId) return
     setDraft('')
     try {
-      await addDoc(collection(db, 'chats', activeId, 'messages'), {
+      const batch = writeBatch(db)
+      const messageRef = doc(collection(db, 'chats', activeId, 'messages'))
+      batch.set(messageRef, {
         senderId: user.uid,
         text,
         createdAt: serverTimestamp(),
       })
-      await updateDoc(doc(db, 'chats', activeId), {
+      batch.update(doc(db, 'chats', activeId), {
         lastMessage: text,
         updatedAt: serverTimestamp(),
       })
+      await batch.commit()
     } catch (error) {
       setDraft(text)
-      setNotice('Не удалось отправить сообщение: ' + (error instanceof Error ? error.message : 'ошибка базы'))
+      const code = (error as { code?: string }).code
+      const detail = code === 'permission-denied'
+        ? 'Firebase запретил запись. Нужно опубликовать актуальные Firestore Rules в консоли Firebase.'
+        : error instanceof Error ? error.message : 'ошибка базы'
+      setNotice('Не удалось отправить сообщение: ' + detail)
     }
   }
 
