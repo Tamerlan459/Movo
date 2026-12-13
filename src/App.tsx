@@ -296,12 +296,22 @@ export default function App() {
     if (!text || !user || publishingNews || user.uid !== '2TygVIVLwAO38ENxWSz5nnNHLdT2') return
     setPublishingNews(true)
     try {
-      await setDoc(doc(collection(db, 'officialNews')), {
+      // Post and cooldown are committed atomically. Firestore rules enforce
+      // the cooldown, so bypassing this UI cannot flood the official channel.
+      const batch = writeBatch(db)
+      const postRef = doc(collection(db, 'officialNews'))
+      const rateLimitRef = doc(db, 'newsRateLimits', user.uid)
+      batch.set(postRef, {
         authorId: user.uid,
         authorName: 'Movo',
         text,
         createdAt: serverTimestamp(),
       })
+      batch.set(rateLimitRef, {
+        lastPublishedAt: serverTimestamp(),
+        nextAllowedAt: Date.now() + 60000,
+      })
+      await batch.commit()
       setNewsDraft('')
       setNotice('Официальная новость опубликована.')
     } catch (error) {
