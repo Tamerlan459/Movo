@@ -214,7 +214,7 @@ pub fn App() -> impl IntoView {
                     <header class="chat-header">
                         <div class="chat-person">
                             <span class="chat-avatar avatar-lilac large">"M"</span>
-                            <div><h2>"Ваши сообщения"</h2><p>"Выберите диалог, чтобы начать"</p></div>
+                            <div><h2>{move || match active_tab.get() { "Контакты" => "Контакты".to_string(), "Звонки" => "Звонки".to_string(), "Стикеры" => "Стикеры".to_string(), _ => "Ваши сообщения".to_string() }}</h2><p>{move || match active_tab.get() { "Контакты" => "Люди, с которыми можно начать общение".to_string(), "Звонки" => "История и быстрый доступ к звонкам".to_string(), "Стикеры" => "Вырази эмоции в переписке".to_string(), _ => "Выберите диалог, чтобы начать".to_string() }}</p></div>
                         </div>
                         <div class="chat-tools">
                             <button class="tool-button" title="Аудиозвонок" aria-label="Аудиозвонок" on:click=move |_| set_show_call.set(true)><Icon name="call" size=22 /></button>
@@ -225,12 +225,12 @@ pub fn App() -> impl IntoView {
 
                     <div class="message-scroll empty-conversation">
                         <div class="empty-state-art"><span class="empty-orbit"></span><span class="empty-orbit second"></span><span class="empty-state-mark">"m"</span></div>
-                        <h2>"Общение начинается здесь"</h2>
-                        <p>"Когда подключим Appwrite, здесь появятся реальные диалоги и сообщения. Никаких выдуманных переписок."</p>
+                        <h2>{move || match active_tab.get() { "Контакты" => "Здесь будут ваши контакты".to_string(), "Звонки" => "Звонки появятся здесь".to_string(), "Стикеры" => "Ваша коллекция стикеров".to_string(), _ => "Общение начинается здесь".to_string() }}</h2>
+                        <p>{move || match active_tab.get() { "Контакты" => "Поиск людей и приглашения станут доступны после подключения аккаунтов Movo.".to_string(), "Звонки" => "История вызовов и аудио- и видеосвязь появятся после подключения сервисов.".to_string(), "Стикеры" => "Добавление и отправка стикеров появятся в следующем этапе интерфейса.".to_string(), _ => "Когда подключим Appwrite, здесь появятся реальные диалоги и сообщения. Никаких выдуманных переписок.".to_string() }}</p>
                         <span class="empty-state-chip"><Icon name="encrypted" size=16 />"Приватность в приоритете"</span>
                     </div>
 
-                    <div class="composer-wrap">
+                    <div class="composer-wrap" class:composer-hidden=move || active_tab.get() != "Сообщения">
                         <div class="composer-tools">
                             <button class="composer-tool" title="Стикеры" aria-label="Стикеры" on:click=move |_| set_show_stickers.update(|v| *v = !*v)><Icon name="mood" size=22 /></button>
                             <button class="composer-tool" title="Прикрепить файл" aria-label="Прикрепить файл" on:click=move |_| set_notice.set("Загрузка файлов подключится через защищённое хранилище.".to_string())><Icon name="attach_file" size=22 /></button>
