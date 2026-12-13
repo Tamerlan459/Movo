@@ -32,6 +32,9 @@ const timeLabel = (value?: Timestamp) => value?.toDate().toLocaleTimeString('ru-
 export default function App() {
   const [user, setUser] = useState<User | null>(auth.currentUser)
   const [chats, setChats] = useState<Chat[]>([])
+  const [activeNews, setActiveNews] = useState(false)
+  const [newsPosts, setNewsPosts] = useState<Array<{ id: string; text: string; createdAt?: Timestamp }>>([])
+  const [newsDraft, setNewsDraft] = useState('')
   const [activeId, setActiveId] = useState('')
   const [messages, setMessages] = useState<Message[]>([])
   const [activeOnline, setActiveOnline] = useState(false)
@@ -89,6 +92,13 @@ export default function App() {
       setActiveId('')
     }
   }), [])
+
+  useEffect(() => {
+    if (!user) { setNewsPosts([]); return }
+    return onSnapshot(query(collection(db, 'officialNews'), orderBy('createdAt', 'desc')), snapshot => {
+      setNewsPosts(snapshot.docs.map(item => ({ id: item.id, text: String(item.data().text ?? ''), createdAt: item.data().createdAt as Timestamp | undefined })))
+    }, error => setNotice('Ошибка загрузки новостей: ' + error.message))
+  }, [user])
 
   useEffect(() => {
     if (!user) return
@@ -272,6 +282,23 @@ export default function App() {
     setShowProfile(false)
   }
 
+  async function publishNews() {
+    const text = newsDraft.trim()
+    if (!text || !user || user.uid !== '2TygVIVLwAO38ENxWSz5nnNHLdT2') return
+    try {
+      await setDoc(doc(collection(db, 'officialNews')), {
+        authorId: user.uid,
+        authorName: 'Nova',
+        text,
+        createdAt: serverTimestamp(),
+      })
+      setNewsDraft('')
+      setNotice('Официальная новость опубликована.')
+    } catch (error) {
+      setNotice('Не удалось опубликовать новость: ' + (error instanceof Error ? error.message : 'ошибка базы'))
+    }
+  }
+
   async function sendMessage() {
     const text = draft.trim()
     if (!text || !user || !activeId || !active) return
@@ -435,10 +462,14 @@ export default function App() {
           <button className="icon-button sidebar-more" aria-label="Дополнительно"><MoreHorizontal /></button>
         </div>
         <div className="search-box"><Search size={18} /><input value={queryText} onChange={e => setQueryText(e.target.value)} placeholder="Поиск чатов" /><kbd>⌘ K</kbd></div>
+        <button className={`news-channel-row ${activeNews ? 'selected' : ''}`} onClick={() => { setActiveNews(true); setActiveId(''); setMobileChat(true) }}>
+          <span className="news-channel-avatar"><MessageCircle size={20} /><Check size={12} className="news-verified-check" /></span>
+          <span className="news-channel-copy"><strong>Новости <Check size={13} /></strong><small>Официальный канал Nova</small></span>
+        </button>
         <div className="section-heading"><span>СООБЩЕНИЯ</span><button className="icon-button small" onClick={openNewChat} aria-label="Новый чат"><Plus size={18} /></button></div>
         <div className="chat-list">
           {visibleChats.map(chat => (
-            <button key={chat.id} className={`chat-row ${activeId === chat.id ? 'selected' : ''}`} onClick={() => { setActiveId(chat.id); setMobileChat(true) }}>
+            <button key={chat.id} className={`chat-row ${activeId === chat.id ? 'selected' : ''}`} onClick={() => { setActiveNews(false); setActiveId(chat.id); setMobileChat(true) }}>
               <div className="avatar-wrap"><div className="avatar" style={{ background: chat.color }}>{chat.avatar}</div></div>
               <div className="chat-copy"><div className="chat-top"><strong>{chat.name}</strong><time>{chat.time}</time></div><div className="chat-bottom"><span>{chat.message}</span></div></div>
             </button>
@@ -457,24 +488,28 @@ export default function App() {
       <section className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
         <header className="conversation-header">
           <button className="icon-button back-button" onClick={() => setMobileChat(false)} aria-label="Назад"><ArrowLeft /></button>
-          {active && <><div className="avatar header-avatar" style={{ background: active.color }}>{active.avatar}</div><div className="header-person"><strong>{active.name}</strong><span className={activeOnline ? 'presence-online' : 'presence-offline'}><i />{activeOnline ? 'В сети' : 'Не в сети'}</span></div></>}
+          {activeNews ? <><div className="news-channel-avatar news-header-avatar"><MessageCircle size={20} /><Check size={12} className="news-verified-check" /></div><div className="header-person"><strong>Новости <span className="verified-inline"><Check size={13} /></span></strong><span className="news-subtitle">Официальный канал Nova</span></div></> : active && <><div className="avatar header-avatar" style={{ background: active.color }}>{active.avatar}</div><div className="header-person"><strong>{active.name}</strong><span className={activeOnline ? 'presence-online' : 'presence-offline'}><i />{activeOnline ? 'В сети' : 'Не в сети'}</span></div></>}
           <div className="header-actions"><button className="icon-button" aria-label="Аудиозвонок" onClick={() => setNotice('Звонки подключим позже.')}><Phone /></button><button className="icon-button" aria-label="Видеозвонок" onClick={() => setNotice('Видеозвонки подключим позже.')}><Video /></button><button className="icon-button" aria-label="Ещё"><MoreHorizontal /></button></div>
         </header>
         <div className="message-area">
-          {!user ? <div className="empty-search">Войди через Google, чтобы пользоваться Movo.</div> : !active ? <div className="empty-search">У тебя пока нет чатов. Нажми + и введи ник собеседника.</div> : <>
+          {!user ? <div className="empty-search">Войди через Google, чтобы пользоваться Movo.</div> : activeNews ? <div className="news-feed">
+            <div className="news-welcome"><span className="news-channel-avatar"><MessageCircle size={23} /><Check size={13} className="news-verified-check" /></span><strong>Новости Movo</strong><span className="verified-pill"><Check size={12} /> Официально</span><p>Объявления и обновления от менеджера Nova.</p></div>
+            {newsPosts.map(post => <article className="news-post" key={post.id}><div className="news-post-author"><span className="news-mini-avatar"><MessageCircle size={14} /></span><strong>Nova <span className="verified-inline"><Check size={12} /></span></strong><small>{timeLabel(post.createdAt)}</small></div><p>{post.text}</p></article>)}
+            {newsPosts.length === 0 && <div className="empty-search">Пока новостей нет. Здесь появятся официальные объявления.</div>}
+          </div> : !active ? <div className="empty-search">У тебя пока нет чатов. Нажми + и введи ник собеседника.</div> : <>
             <div className="date-divider"><span>Сообщения</span></div>
             {messages.map(message => <div key={message.id} className={`message-line ${message.senderId === user.uid ? 'mine' : ''}`}><div className={`bubble ${message.senderId === user.uid ? 'my-bubble' : ''}`}><p>{message.text}</p><div className="bubble-meta"><time>{timeLabel(message.createdAt)}</time>{message.senderId === user.uid && <span className={`read-status ${message.readBy?.some(id => id !== user.uid) ? 'is-read' : 'is-sent'}`} title={message.readBy?.some(id => id !== user.uid) ? 'Прочитано' : 'Не прочитано'}>{message.readBy?.some(id => id !== user.uid) ? <CheckCheck size={17} /> : <Check size={17} />}</span>}</div></div></div>)}
             {messages.length === 0 && <div className="empty-search">Начни разговор первым сообщением.</div>}
             <div className="encryption-note"><Sparkles size={14} /> Сквозное шифрование AES-256-GCM · ECDH P-256</div>
           </>}
         </div>
-        <div className="composer-wrap"><div className="composer">
+        {activeNews && user?.uid === '2TygVIVLwAO38ENxWSz5nnNHLdT2' ? <div className="news-composer-wrap"><textarea value={newsDraft} onChange={e => setNewsDraft(e.target.value)} placeholder="Написать официальную новость…" maxLength={4000} /><button className="send-button" disabled={!newsDraft.trim()} onClick={() => void publishNews()} aria-label="Опубликовать новость"><Send size={18} /></button></div> : !activeNews && <div className="composer-wrap"><div className="composer">
           {user && <P2PFileTransfer userId={user.uid} chatId={active?.id ?? ''} otherId={otherMemberId ?? ''} otherName={active?.name ?? 'собеседник'} />}
           <input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void sendMessage() }} placeholder={user && active ? 'Написать сообщение...' : 'Сначала войди и открой чат'} disabled={!user || !active} />
           <button className="icon-button" aria-label="Стикеры" onClick={() => setNotice('Стикеры добавим следующим этапом.')}><Smile /></button>
           <button className="icon-button" aria-label="Изображение" onClick={() => setNotice('Отправка изображений будет следующим этапом.')}><Image /></button>
           {draft.trim() ? <button className="send-button" onClick={() => void sendMessage()} aria-label="Отправить"><Send size={19} /></button> : <button className="icon-button mic-button" aria-label="Голосовое сообщение" onClick={() => setNotice('Голосовые сообщения добавим следующим этапом.')}><Mic /></button>}
-        </div><div className="composer-hint">Enter — отправить <span>·</span> Movo для общения без границ</div></div>
+        </div><div className="composer-hint">Enter — отправить <span>·</span> Movo для общения без границ</div></div>}
       </section>
 
       <aside className="info-panel">
