@@ -9,6 +9,11 @@ pub struct Config {
     pub google_client_secret: Option<String>,
     pub google_redirect_uri: Option<String>,
     pub frontend_url: String,
+    pub smtp_host: Option<String>,
+    pub smtp_port: Option<u16>,
+    pub smtp_username: Option<String>,
+    pub smtp_password: Option<String>,
+    pub smtp_from: Option<String>,
 }
 
 impl Config {
@@ -47,6 +52,16 @@ impl Config {
             anyhow::bail!("FRONTEND_URL must use HTTPS outside local development");
         }
 
+        let smtp_host = env::var("SMTP_HOST").ok().filter(|v| !v.trim().is_empty());
+        let smtp_port = env::var("SMTP_PORT").ok().map(|v| v.parse::<u16>()).transpose()?;
+        let smtp_username = env::var("SMTP_USERNAME").ok().filter(|v| !v.trim().is_empty());
+        let smtp_password = env::var("SMTP_PASSWORD").ok().filter(|v| !v.trim().is_empty());
+        let smtp_from = env::var("SMTP_FROM").ok().filter(|v| !v.trim().is_empty());
+        let smtp_configured = [smtp_host.is_some(), smtp_port.is_some(), smtp_username.is_some(), smtp_password.is_some(), smtp_from.is_some()];
+        if smtp_configured.iter().any(|v| *v) && smtp_configured.iter().any(|v| !*v) {
+            anyhow::bail!("SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM must be configured together");
+        }
+
         Ok(Self {
             database_url,
             bind_addr,
@@ -56,6 +71,11 @@ impl Config {
             google_client_secret,
             google_redirect_uri,
             frontend_url,
+            smtp_host,
+            smtp_port,
+            smtp_username,
+            smtp_password,
+            smtp_from,
         })
     }
 }
