@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { onAuthStateChanged, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, type User } from 'firebase/auth'
+import { onAuthStateChanged, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, verifyPasswordResetCode, confirmPasswordReset, signOut, type User } from 'firebase/auth'
 import {
   addDoc, collection, deleteField, doc, getDoc, getDocs, onSnapshot, orderBy, query,
   serverTimestamp, setDoc, updateDoc, where, type Timestamp
@@ -45,6 +45,20 @@ export default function App() {
   const [authEmail, setAuthEmail] = useState('')
   const [authPassword, setAuthPassword] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
+  const [resetCode, setResetCode] = useState('')
+  const [resetPasswordValue, setResetPasswordValue] = useState('')
+  const [resetPasswordAgain, setResetPasswordAgain] = useState('')
+  const [resetChecking, setResetChecking] = useState(false)
+  const [resetReady, setResetReady] = useState(false)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const code = params.get('oobCode')
+    if (params.get('mode') !== 'resetPassword' || !code) return
+    setResetCode(code)
+    setResetChecking(true)
+    verifyPasswordResetCode(auth, code).then(() => setResetReady(true)).catch(() => setNotice('Ссылка сброса недействительна или уже использована. Запроси новое письмо.')).finally(() => setResetChecking(false))
+  }, [])
 
   useEffect(() => onAuthStateChanged(auth, async current => {
     setUser(current)
@@ -140,6 +154,27 @@ export default function App() {
         'auth/operation-not-allowed': 'В Firebase ещё не включён вход по почте и паролю.',
       }
       setNotice(messages[code ?? ''] ?? (error instanceof Error ? error.message : 'Ошибка входа'))
+    } finally { setAuthBusy(false) }
+  }
+
+  async function saveNewPassword(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (resetPasswordValue.length < 6) { setNotice('Пароль должен содержать минимум 6 символов.'); return }
+    if (resetPasswordValue !== resetPasswordAgain) { setNotice('Пароли не совпадают.'); return }
+    if (authBusy || !resetCode) return
+    setAuthBusy(true)
+    try {
+      await confirmPasswordReset(auth, resetCode, resetPasswordValue)
+      window.history.replaceState({}, '', window.location.pathname)
+      setResetCode('')
+      setResetReady(false)
+      setResetPasswordValue('')
+      setResetPasswordAgain('')
+      setAuthMode('login')
+      setNotice('Пароль успешно изменён. Теперь войди с новым паролем.')
+    } catch (error) {
+      const code = (error as { code?: string }).code
+      setNotice(code === 'auth/weak-password' ? 'Пароль слишком простой. Используй минимум 6 символов.' : 'Не удалось изменить пароль. Запроси новую ссылку сброса.')
     } finally { setAuthBusy(false) }
   }
 
@@ -253,6 +288,28 @@ export default function App() {
     } finally {
       setSavingDialog(false)
     }
+  }
+
+  if (resetCode) {
+    return (
+      <main className="auth-wall">
+        <section className="auth-wall-card reset-card">
+          <div className="auth-wall-logo"><MessageCircle size={27} fill="currentColor" /></div>
+          <span className="auth-wall-brand">movo <small>BETA</small></span>
+          <div className="auth-wall-orb"><Sparkles size={30} /></div>
+          <h1>Новый пароль</h1>
+          <p>Придумай пароль для своего аккаунта Movo.</p>
+          {resetChecking ? <div className="reset-status">Проверяем ссылку…</div> : resetReady ? <form className="email-auth-form reset-form" onSubmit={saveNewPassword}>
+            <input type="password" required minLength={6} autoComplete="new-password" value={resetPasswordValue} onChange={e => setResetPasswordValue(e.target.value)} placeholder="Новый пароль" />
+            <input type="password" required minLength={6} autoComplete="new-password" value={resetPasswordAgain} onChange={e => setResetPasswordAgain(e.target.value)} placeholder="Повтори новый пароль" />
+            <button className="email-auth-submit" type="submit" disabled={authBusy}>{authBusy ? 'Сохраняем…' : 'Сохранить пароль'}</button>
+          </form> : <div className="reset-status reset-invalid">Ссылка недействительна или устарела. Вернись ко входу и запроси новое письмо.</div>}
+          {notice && <div className="auth-error">{notice}</div>}
+          {!resetChecking && <button className="auth-mode-switch" onClick={() => { window.history.replaceState({}, '', window.location.pathname); setResetCode(''); setResetReady(false); setNotice('') }}>Вернуться ко входу</button>}
+          <small className="auth-wall-foot">Безопасное восстановление аккаунта</small>
+        </section>
+      </main>
+    )
   }
 
   if (!user) {
