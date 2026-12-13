@@ -136,3 +136,13 @@ button{cursor:pointer}
 .auth-wall-button{width:100%;height:50px;border:0;border-radius:15px;background:#7062dc;color:white;font-weight:750;font-size:13px;display:flex;align-items:center;justify-content:center;gap:12px;box-shadow:0 8px 20px #7062dc35}
 .auth-wall-button span{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:white;color:#4285f4;font-weight:850}
 .auth-wall-foot{font-size:10px;color:#aaa6b4;margin-top:19px}
+
+.auth-divider{display:flex;align-items:center;gap:12px;width:100%;margin:18px 0 14px;color:#aaa6b4;font-size:10px}
+.auth-divider:before,.auth-divider:after{content:"";height:1px;background:#ebe8f2;flex:1}
+.email-auth-form{width:100%;display:grid;gap:9px}
+.email-auth-form input{height:47px;border:1px solid #e9e6f2;border-radius:13px;padding:0 14px;background:#faf9fd;color:#373440;font-size:12px;outline:none}
+.email-auth-form input:focus{border-color:#a89ce9;box-shadow:0 0 0 3px #7869dc16}
+.email-auth-submit{height:47px;border:0;border-radius:13px;background:#292638;color:white;font-size:12px;font-weight:750}
+.email-auth-submit:disabled{opacity:.55}
+.auth-mode-switch{margin-top:13px;border:0;background:transparent;color:#7162d7;font-size:11px;font-weight:700}
+.auth-error{margin-top:12px;padding:10px 12px;border-radius:11px;background:#fff0f0;color:#b44747;font-size:11px;line-height:1.5;width:100%}
