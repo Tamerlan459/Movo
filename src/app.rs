@@ -42,6 +42,26 @@ async fn auth_post(path: &str, payload: serde_json::Value) -> Result<String, Str
 }
 
 
+async fn auth_get(path: &str) -> Result<String, String> {
+    if API_BASE_URL.trim().is_empty() {
+        return Err("API не настроен".to_string());
+    }
+    let url = format!("{}{}", API_BASE_URL.trim_end_matches('/'), path);
+    let response = gloo_net::http::Request::get(&url)
+        .credentials(web_sys::RequestCredentials::Include)
+        .send()
+        .await
+        .map_err(|_| "Нет соединения с сервером Movo".to_string())?;
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if (200..300).contains(&status) {
+        Ok(text)
+    } else {
+        Err(format!("Сессия недоступна ({status})"))
+    }
+}
+
+
 
 #[component]
 fn Icon(name: &'static str, #[prop(optional)] size: Option<u32>) -> impl IntoView {
@@ -83,6 +103,18 @@ pub fn App() -> impl IntoView {
     let (auth_token, set_auth_token) = signal(String::new());
     let (auth_busy, set_auth_busy) = signal(false);
     let (auth_message, set_auth_message) = signal(String::new());
+    let (profile_name, set_profile_name) = signal("Гость".to_string());
+    if !API_BASE_URL.trim().is_empty() {
+        spawn_local(async move {
+            if let Ok(body) = auth_get("/v1/auth/me").await {
+                if let Ok(user) = serde_json::from_str::<serde_json::Value>(&body) {
+                    if let Some(name) = user.get("display_name").and_then(|value| value.as_str()) {
+                        set_profile_name.set(name.to_string());
+                    }
+                }
+            }
+        });
+    }
     if let Some(token) = web_sys::window()
         .and_then(|window| window.location().search().ok())
         .and_then(|query| query.trim_start_matches("?").split('&').find_map(|part| part.strip_prefix("reset_token=").map(str::to_owned)))
@@ -164,7 +196,7 @@ pub fn App() -> impl IntoView {
                     <div class="sidebar-bottom">
                         <div class="profile-card">
                             <span class="chat-avatar avatar-dark">"T"</span>
-                            <span class="profile-copy"><strong>"Твой профиль"</strong><small>"Локальный макет"</small></span>
+                            <span class="profile-copy"><strong>{move || if profile_name.get() == "Гость" { "Войти в профиль".to_string() } else { profile_name.get() }}</strong><small>{move || if profile_name.get() == "Гость" { "Нет активной сессии".to_string() } else { "Аккаунт Movo".to_string() }}</small></span>
                             <span class="online-indicator"></span>
                         </div>
                     </div>
