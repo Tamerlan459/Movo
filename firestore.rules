@@ -10,42 +10,116 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
     }
 
+    function validProfile(userId) {
+      return request.resource.data.keys().hasOnly([
+          'uid', 'username', 'usernameLower', 'displayName', 'photoURL',
+          'e2eePublicKey', 'updatedAt', 'onlineUntil', 'lastSeenAt'
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.username is string
+        && request.resource.data.username.size() >= 3
+        && request.resource.data.username.size() <= 24
+        && request.resource.data.usernameLower is string
+        && request.resource.data.usernameLower.size() >= 3
+        && request.resource.data.usernameLower.size() <= 24
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.photoURL is string
+        && request.resource.data.photoURL.size() <= 2048
+        && request.resource.data.e2eePublicKey is string
+        && request.resource.data.e2eePublicKey.size() == 88
+        && request.resource.data.updatedAt is timestamp
+        && (!('onlineUntil' in request.resource.data)
+          || request.resource.data.onlineUntil is number)
+        && (!('lastSeenAt' in request.resource.data)
+          || request.resource.data.lastSeenAt is timestamp);
+    }
+
     match /profiles/{userId} {
       allow read: if signedIn();
-      allow create, update: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && validProfile(userId);
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && validProfile(userId)
+        && request.resource.data.uid == resource.data.uid;
       allow delete: if false;
     }
 
     match /chats/{chatId} {
-      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow read: if signedIn()
+        && request.auth.uid in resource.data.members;
+
       allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'members', 'memberNames', 'lastMessage', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.members is list
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] is string
+        && request.resource.data.members[1] is string
+        && request.resource.data.members[0] < request.resource.data.members[1]
+        && chatId == request.resource.data.members[0] + '_' + request.resource.data.members[1]
         && request.auth.uid in request.resource.data.members
-        && request.resource.data.members.size() == 2;
+        && request.resource.data.memberNames is map
+        && request.resource.data.memberNames.keys().hasAll(request.resource.data.members)
+        && request.resource.data.memberNames.keys().hasOnly(request.resource.data.members)
+        && request.resource.data.lastMessage is string
+        && request.resource.data.lastMessage.size() <= 200
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && exists(/databases/$(database)/documents/profiles/$(request.resource.data.members[0]))
+        && exists(/databases/$(database)/documents/profiles/$(request.resource.data.members[1]));
+
       allow update: if signedIn()
         && request.auth.uid in resource.data.members
-        && request.resource.data.members == resource.data.members;
+        && request.resource.data.members == resource.data.members
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['lastMessage', 'updatedAt'])
+        && request.resource.data.lastMessage is string
+        && request.resource.data.lastMessage.size() <= 200
+        && request.resource.data.updatedAt is timestamp;
+
       allow delete: if false;
 
       match /messages/{messageId} {
         allow read: if isChatMember(chatId);
+
         allow create: if isChatMember(chatId)
+          && request.resource.data.keys().hasOnly([
+            'senderId', 'readBy', 'ciphertext', 'iv', 'wrappedKeys',
+            'senderPublicKey', 'encryption', 'createdAt'
+          ])
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.encryption == 'ECDH-P256+A256GCM'
           && request.resource.data.ciphertext is string
           && request.resource.data.ciphertext.size() > 0
           && request.resource.data.ciphertext.size() <= 20000
           && request.resource.data.iv is string
+          && request.resource.data.iv.size() == 16
           && request.resource.data.senderPublicKey is string
+          && request.resource.data.senderPublicKey
+            == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.e2eePublicKey
           && request.resource.data.wrappedKeys is map
-          && request.auth.uid in request.resource.data.wrappedKeys;
+          && request.resource.data.wrappedKeys.keys()
+            .hasAll(get(/databases/$(database)/documents/chats/$(chatId)).data.members)
+          && request.resource.data.wrappedKeys.keys()
+            .hasOnly(get(/databases/$(database)/documents/chats/$(chatId)).data.members)
+          && request.resource.data.readBy is list
+          && request.resource.data.readBy.size() == 1
+          && request.resource.data.readBy[0] == request.auth.uid
+          && request.resource.data.createdAt is timestamp;
+
         allow update: if isChatMember(chatId)
           && resource.data.senderId != request.auth.uid
           && resource.data.readBy is list
           && request.resource.data.readBy is list
-          && request.auth.uid in request.resource.data.readBy
           && request.resource.data.readBy.hasAll(resource.data.readBy)
-          && request.resource.data.readBy.size() <= resource.data.readBy.size() + 1
+          && request.resource.data.readBy.size() == resource.data.readBy.size() + 1
+          && request.auth.uid in request.resource.data.readBy
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']);
+
         allow delete: if false;
       }
     }
