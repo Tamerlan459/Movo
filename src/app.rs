@@ -128,10 +128,10 @@ pub fn App() -> impl IntoView {
                             <input
                                 prop:value=move || draft.get()
                                 on:input=move |ev| set_draft.set(event_target_value(&ev))
-                                on:keydown=move |ev| if ev.key() == "Enter" { send_preview(()); }
+                                on:keydown=move |ev| if ev.key() == "Enter" { send_preview(); }
                                 placeholder="Написать сообщение..."
                             />
-                            <button class="send-button" on:click=send_preview aria-label="Отправить">"↑"</button>
+                            <button class="send-button" on:click=move |_| send_preview() aria-label="Отправить">"↑"</button>
                         </div>
                         <div class="composer-hint"><span>"Сообщения будут защищены сквозным шифрованием"</span><span>"ENTER ↵"</span></div>
                     </div>
