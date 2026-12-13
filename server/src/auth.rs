@@ -67,6 +67,9 @@ pub fn router() -> Router<AppState> {
         .route("/v1/auth/google/callback", get(google_callback))
         .route("/v1/conversations", post(create_conversation).get(list_conversations))
         .route("/v1/conversations/{conversation_id}/messages", get(list_messages).post(send_message))
+        .route("/v1/conversations/{conversation_id}/receipts/delivered", post(mark_delivered))
+        .route("/v1/conversations/{conversation_id}/receipts/read", post(mark_read))
+        .route("/v1/conversations/{conversation_id}/receipts", get(list_receipts))
 }
 
 fn json_error(status: StatusCode, message: &'static str) -> ApiError {
@@ -648,28 +651,222 @@ async fn send_message(
     })))
 }
 
+#[derive(Deserialize)]
+struct MessageListQuery {
+    limit: Option<i64>,
+    before_created_at: Option<chrono::DateTime<Utc>>,
+    before_id: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+struct MessagePage {
+    items: Vec<MessageResponse>,
+    next_before_created_at: Option<chrono::DateTime<Utc>>,
+    next_before_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+struct ReceiptRequest {
+    message_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize)]
+struct ReceiptResponse {
+    message_id: Uuid,
+    user_id: Uuid,
+    delivered_at: Option<chrono::DateTime<Utc>>,
+    read_at: Option<chrono::DateTime<Utc>>,
+}
+
+async fn ensure_conversation_member(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    user_id: Uuid,
+) -> Result<(), ApiError> {
+    let is_member = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM conversation_members
+         WHERE conversation_id = $1 AND user_id = $2 AND left_at IS NULL)"
+    )
+    .bind(conversation_id)
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "membership check failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+    if !is_member {
+        return Err(json_error(StatusCode::NOT_FOUND, "conversation_not_found"));
+    }
+    Ok(())
+}
+
 async fn list_messages(
     State(state): State<AppState>,
     Path(conversation_id): Path<Uuid>,
     headers: HeaderMap,
-) -> Result<Json<Vec<MessageResponse>>, ApiError> {
+    Query(query): Query<MessageListQuery>,
+) -> Result<Json<MessagePage>, ApiError> {
     let user = current_user(&state.db, &headers).await?;
-    let is_member = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM conversation_members WHERE conversation_id = $1 AND user_id = $2 AND left_at IS NULL)"
-    ).bind(conversation_id).bind(user.id).fetch_one(&state.db).await
-        .map_err(|error| { tracing::error!(%error, "membership check failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
-    if !is_member { return Err(json_error(StatusCode::NOT_FOUND, "conversation_not_found")); }
+    ensure_conversation_member(&state.db, conversation_id, user.id).await?;
+
+    let limit = query.limit.unwrap_or(50);
+    if !(1..=100).contains(&limit) {
+        return Err(json_error(StatusCode::BAD_REQUEST, "invalid_limit"));
+    }
+    if query.before_created_at.is_some() != query.before_id.is_some() {
+        return Err(json_error(StatusCode::BAD_REQUEST, "incomplete_message_cursor"));
+    }
+
     let rows = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, Vec<u8>, Vec<u8>, String, chrono::DateTime<Utc>)>(
         "SELECT id, conversation_id, sender_id, client_message_id, ciphertext, nonce, protocol_version, created_at
-         FROM messages WHERE conversation_id = $1 AND deleted_at IS NULL
-         ORDER BY created_at DESC, id DESC LIMIT 100"
-    ).bind(conversation_id).fetch_all(&state.db).await
-        .map_err(|error| { tracing::error!(%error, "message history query failed"); json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error") })?;
-    Ok(Json(rows.into_iter().map(|r| MessageResponse {
+         FROM messages
+         WHERE conversation_id = $1 AND deleted_at IS NULL
+           AND ($2::timestamptz IS NULL OR (created_at, id) < ($2, $3))
+         ORDER BY created_at DESC, id DESC
+         LIMIT $4"
+    )
+    .bind(conversation_id)
+    .bind(query.before_created_at)
+    .bind(query.before_id)
+    .bind(limit + 1)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "message history query failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+
+    let has_more = rows.len() > limit as usize;
+    let mut items = rows.into_iter().take(limit as usize).map(|r| MessageResponse {
         id: r.0, conversation_id: r.1, sender_id: r.2, client_message_id: r.3,
         ciphertext: URL_SAFE_NO_PAD.encode(r.4), nonce: URL_SAFE_NO_PAD.encode(r.5),
         protocol_version: r.6, created_at: r.7,
+    }).collect::<Vec<_>>();
+    let (next_before_created_at, next_before_id) = if has_more {
+        items.last().map(|m| (Some(m.created_at), Some(m.id))).unwrap_or((None, None))
+    } else {
+        (None, None)
+    };
+    Ok(Json(MessagePage { items: std::mem::take(&mut items), next_before_created_at, next_before_id }))
+}
+
+fn normalize_receipt_ids(ids: Vec<Uuid>) -> Result<Vec<Uuid>, ApiError> {
+    if ids.is_empty() || ids.len() > 100 {
+        return Err(json_error(StatusCode::BAD_REQUEST, "invalid_message_ids_count"));
+    }
+    let mut ids = ids;
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
+}
+
+async fn update_receipts(
+    state: AppState,
+    conversation_id: Uuid,
+    headers: HeaderMap,
+    request: ReceiptRequest,
+    mark_as_read: bool,
+) -> Result<StatusCode, ApiError> {
+    require_same_origin(&headers, &state)?;
+    let user = current_user(&state.db, &headers).await?;
+    ensure_conversation_member(&state.db, conversation_id, user.id).await?;
+    let ids = normalize_receipt_ids(request.message_ids)?;
+
+    let valid_count = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM messages
+         WHERE conversation_id = $1 AND id = ANY($2) AND sender_id <> $3 AND deleted_at IS NULL"
+    )
+    .bind(conversation_id)
+    .bind(&ids)
+    .bind(user.id)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "receipt message validation failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+    if valid_count != ids.len() as i64 {
+        return Err(json_error(StatusCode::BAD_REQUEST, "invalid_receipt_message_ids"));
+    }
+
+    let sql = if mark_as_read {
+        "INSERT INTO message_receipts (message_id, user_id, delivered_at, read_at)
+         SELECT id, $3, NOW(), NOW() FROM messages
+         WHERE conversation_id = $1 AND id = ANY($2)
+         ON CONFLICT (message_id, user_id) DO UPDATE SET
+           delivered_at = COALESCE(message_receipts.delivered_at, EXCLUDED.delivered_at),
+           read_at = COALESCE(message_receipts.read_at, EXCLUDED.read_at)"
+    } else {
+        "INSERT INTO message_receipts (message_id, user_id, delivered_at)
+         SELECT id, $3, NOW() FROM messages
+         WHERE conversation_id = $1 AND id = ANY($2)
+         ON CONFLICT (message_id, user_id) DO UPDATE SET
+           delivered_at = COALESCE(message_receipts.delivered_at, EXCLUDED.delivered_at)"
+    };
+    sqlx::query(sql)
+        .bind(conversation_id)
+        .bind(&ids)
+        .bind(user.id)
+        .execute(&state.db)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "receipt update failed");
+            json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+        })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mark_delivered(
+    State(state): State<AppState>,
+    Path(conversation_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(request): Json<ReceiptRequest>,
+) -> Result<StatusCode, ApiError> {
+    update_receipts(state, conversation_id, headers, request, false).await
+}
+
+async fn mark_read(
+    State(state): State<AppState>,
+    Path(conversation_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(request): Json<ReceiptRequest>,
+) -> Result<StatusCode, ApiError> {
+    update_receipts(state, conversation_id, headers, request, true).await
+}
+
+async fn list_receipts(
+    State(state): State<AppState>,
+    Path(conversation_id): Path<Uuid>,
+    headers: HeaderMap,
+    Query(query): Query<ReceiptListQuery>,
+) -> Result<Json<Vec<ReceiptResponse>>, ApiError> {
+    let user = current_user(&state.db, &headers).await?;
+    ensure_conversation_member(&state.db, conversation_id, user.id).await?;
+    let ids = normalize_receipt_ids(query.message_ids)?;
+    let rows = sqlx::query_as::<_, (Uuid, Uuid, Option<chrono::DateTime<Utc>>, Option<chrono::DateTime<Utc>>)>(
+        "SELECT r.message_id, r.user_id, r.delivered_at, r.read_at
+         FROM message_receipts r
+         JOIN messages m ON m.id = r.message_id
+         WHERE m.conversation_id = $1 AND r.message_id = ANY($2)
+         ORDER BY r.message_id, r.user_id"
+    )
+    .bind(conversation_id)
+    .bind(&ids)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "receipt lookup failed");
+        json_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error")
+    })?;
+    Ok(Json(rows.into_iter().map(|r| ReceiptResponse {
+        message_id: r.0, user_id: r.1, delivered_at: r.2, read_at: r.3,
     }).collect()))
+}
+
+#[derive(Deserialize)]
+struct ReceiptListQuery {
+    message_ids: Vec<Uuid>,
 }
 
 #[cfg(test)]
