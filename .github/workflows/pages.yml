@@ -42,6 +42,8 @@ jobs:
         run: cargo install trunk --locked
 
       - name: Build site
+        env:
+          MOVO_API_URL: ${{ vars.MOVO_API_URL }}
         run: trunk build --release --public-url "/Movo/"
 
       - uses: actions/upload-pages-artifact@v3
