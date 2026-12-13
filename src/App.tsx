@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { onAuthStateChanged, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, verifyPasswordResetCode, confirmPasswordReset, signOut, type User } from 'firebase/auth'
 import {
-  collection, deleteField, doc, getDoc, getDocs, onSnapshot, orderBy, query,
-  serverTimestamp, setDoc, where, writeBatch, type Timestamp
+  arrayUnion, collection, deleteField, doc, getDoc, getDocs, onSnapshot, orderBy, query,
+  serverTimestamp, setDoc, updateDoc, where, writeBatch, type Timestamp
 } from 'firebase/firestore'
 import {
   Search, Plus, MoreHorizontal, Phone, Video, Smile, Paperclip,
@@ -12,7 +12,7 @@ import {
 import { auth, db, googleProvider } from './firebase'
 import { decryptForUser, encryptForMembers, getDeviceIdentity } from './e2ee'
 
-type Message = { id: string; senderId: string; text: string; ciphertext?: string; iv?: string; wrappedKeys?: Record<string, { iv: string; ciphertext: string }>; senderPublicKey?: string; createdAt?: Timestamp }
+type Message = { id: string; senderId: string; text: string; ciphertext?: string; iv?: string; wrappedKeys?: Record<string, { iv: string; ciphertext: string }>; senderPublicKey?: string; readBy?: string[]; createdAt?: Timestamp }
 type Chat = {
   id: string
   name: string
@@ -33,6 +33,8 @@ export default function App() {
   const [chats, setChats] = useState<Chat[]>([])
   const [activeId, setActiveId] = useState('')
   const [messages, setMessages] = useState<Message[]>([])
+  const [activeOnline, setActiveOnline] = useState(false)
+  const [activeLastSeen, setActiveLastSeen] = useState('')
   const [draft, setDraft] = useState('')
   const [queryText, setQueryText] = useState('')
   const [mobileChat, setMobileChat] = useState(false)
@@ -134,6 +136,11 @@ export default function App() {
           return { id: item.id, ...data, text: data.text ?? 'Старое незашифрованное сообщение' } as Message
         }))
         if (alive) setMessages(decrypted)
+        const unread = snapshot.docs.filter(item => {
+          const data = item.data()
+          return data.senderId !== user.uid && !(Array.isArray(data.readBy) && data.readBy.includes(user.uid))
+        })
+        await Promise.all(unread.map(item => updateDoc(item.ref, { readBy: arrayUnion(user.uid) }).catch(() => undefined)))
       } catch (error) {
         if (alive) setNotice('Ошибка ключа шифрования: ' + (error instanceof Error ? error.message : 'неизвестная ошибка'))
       }
@@ -142,6 +149,37 @@ export default function App() {
   }, [user, activeId])
 
   const active = chats.find(chat => chat.id === activeId)
+  const otherMemberId = active?.members.find(id => id !== user?.uid)
+  useEffect(() => {
+    if (!user) return
+    const publishPresence = () => void setDoc(doc(db, 'profiles', user.uid), {
+      onlineUntil: Date.now() + 65000,
+      lastSeenAt: serverTimestamp(),
+    }, { merge: true })
+    publishPresence()
+    const timer = window.setInterval(publishPresence, 20000)
+    return () => {
+      window.clearInterval(timer)
+      void setDoc(doc(db, 'profiles', user.uid), { onlineUntil: Date.now(), lastSeenAt: serverTimestamp() }, { merge: true })
+    }
+  }, [user])
+
+  useEffect(() => {
+    if (!user || !otherMemberId) {
+      setActiveOnline(false)
+      setActiveLastSeen('')
+      return
+    }
+    return onSnapshot(doc(db, 'profiles', otherMemberId), snapshot => {
+      const data = snapshot.data()
+      const online = typeof data?.onlineUntil === 'number' && data.onlineUntil > Date.now()
+      setActiveOnline(online)
+      if (!online && data?.lastSeenAt?.toDate) {
+        setActiveLastSeen(data.lastSeenAt.toDate().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }))
+      } else setActiveLastSeen('')
+    }, () => { setActiveOnline(false); setActiveLastSeen('') })
+  }, [user, otherMemberId])
+
   const visibleChats = useMemo(
     () => chats.filter(chat => chat.name.toLowerCase().includes(queryText.toLowerCase())),
     [chats, queryText]
@@ -248,6 +286,7 @@ export default function App() {
       const messageRef = doc(collection(db, 'chats', activeId, 'messages'))
       batch.set(messageRef, {
         senderId: user.uid,
+        readBy: [user.uid],
         ...encrypted,
         createdAt: serverTimestamp(),
       })
@@ -408,13 +447,13 @@ export default function App() {
       <section className={`conversation ${mobileChat ? 'show-mobile' : ''}`}>
         <header className="conversation-header">
           <button className="icon-button back-button" onClick={() => setMobileChat(false)} aria-label="Назад"><ArrowLeft /></button>
-          {active && <><div className="avatar header-avatar" style={{ background: active.color }}>{active.avatar}</div><div className="header-person"><strong>{active.name}</strong><span>Чат Movo</span></div></>}
+          {active && <><div className="avatar header-avatar" style={{ background: active.color }}>{active.avatar}</div><div className="header-person"><strong>{active.name}</strong><span className={activeOnline ? 'presence-online' : 'presence-offline'}><i />{activeOnline ? 'В сети' : activeLastSeen ? `Был(а) в сети в ${activeLastSeen}` : 'Не в сети'}</span></div></>}
           <div className="header-actions"><button className="icon-button" aria-label="Аудиозвонок" onClick={() => setNotice('Звонки подключим позже.')}><Phone /></button><button className="icon-button" aria-label="Видеозвонок" onClick={() => setNotice('Видеозвонки подключим позже.')}><Video /></button><button className="icon-button" aria-label="Ещё"><MoreHorizontal /></button></div>
         </header>
         <div className="message-area">
           {!user ? <div className="empty-search">Войди через Google, чтобы пользоваться Movo.</div> : !active ? <div className="empty-search">У тебя пока нет чатов. Нажми + и введи ник собеседника.</div> : <>
             <div className="date-divider"><span>Сообщения</span></div>
-            {messages.map(message => <div key={message.id} className={`message-line ${message.senderId === user.uid ? 'mine' : ''}`}><div className={`bubble ${message.senderId === user.uid ? 'my-bubble' : ''}`}><p>{message.text}</p><div className="bubble-meta"><time>{timeLabel(message.createdAt)}</time>{message.senderId === user.uid && <CheckCheck size={15} />}</div></div></div>)}
+            {messages.map(message => <div key={message.id} className={`message-line ${message.senderId === user.uid ? 'mine' : ''}`}><div className={`bubble ${message.senderId === user.uid ? 'my-bubble' : ''}`}><p>{message.text}</p><div className="bubble-meta"><time>{timeLabel(message.createdAt)}</time>{message.senderId === user.uid && <span className={`read-status ${message.readBy?.some(id => id !== user.uid) ? 'is-read' : ''}`} title={message.readBy?.some(id => id !== user.uid) ? 'Прочитано' : 'Отправлено'}><CheckCheck size={15} /><small>{message.readBy?.some(id => id !== user.uid) ? 'Прочитано' : 'Отправлено'}</small></span>}</div></div></div>)}
             {messages.length === 0 && <div className="empty-search">Начни разговор первым сообщением.</div>}
             <div className="encryption-note"><Sparkles size={14} /> Сквозное шифрование AES-256-GCM · ECDH P-256</div>
           </>}
