@@ -205,3 +205,9 @@ button:active{transform:scale(.96)}
 .auth-feedback{font-size:12px;line-height:1.5;color:var(--success);text-align:center;min-height:16px;margin:13px 0 0;overflow-wrap:anywhere}
 .auth-config-warning{font-size:11px;line-height:1.5;text-align:center;color:#a56b20;background:color-mix(in srgb,#e9a23b 12%,var(--surface));border-radius:12px;padding:10px;margin:12px 0 0}
 @media(prefers-color-scheme:dark){.auth-input{background:#29262e;border-color:#49454f}.auth-config-warning{color:#f1c27b}}
+
+.auth-field-hidden{display:none!important}
+.auth-card .auth-mode-tabs{margin:16px 0 18px}
+.auth-card .auth-input{min-height:48px}
+.auth-card .auth-feedback:empty{display:none}
+@media(max-width:480px){.auth-backdrop{padding:10px}.auth-card{padding:24px 18px;border-radius:24px;max-height:calc(100dvh - 20px)}.auth-mode-tabs button{min-height:42px;font-size:12px}.auth-label{font-size:13px}}
