@@ -244,85 +244,79 @@ pub fn App() -> impl IntoView {
             </nav>
 
 
-            {move || if show_auth.get() {
-                view! { <div class="modal-backdrop auth-backdrop">
-                    <section class="modal-card auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
-                        <button class="modal-close" aria-label="Закрыть" on:click=move |_| set_show_auth.set(false)><Icon name="close" size=22 /></button>
-                        <div class="auth-brand-mark">"m"</div>
-                        <p class="eyebrow">"MOVO ACCOUNT"</p>
-                        <h2 id="auth-title">{if is_login() { "Вход в Movo" } else if is_register() { "Создать аккаунт" } else if is_forgot() { "Сброс пароля" } else { "Новый пароль" }}</h2>
-                        <p class="muted auth-description">{if is_login() { "Войдите, чтобы продолжить общение." } else if is_register() { "Создайте аккаунт по электронной почте." } else if is_forgot() { "Отправим ссылку для восстановления доступа." } else { "Введите токен из письма и придумайте новый пароль." }}</p>
-                        {if is_register() {
-                            view! { <label class="auth-label">"Имя"<input class="auth-input" autocomplete="name" placeholder="Как вас зовут?" prop:value=move || auth_name.get() on:input=move |ev| set_auth_name.set(event_target_value(&ev)) /></label> }.into_any()
-                        } else { ().into_any() }}
-                        {if !is_reset() {
-                            view! { <label class="auth-label">"Электронная почта"<input class="auth-input" type="email" autocomplete="email" placeholder="name@example.com" prop:value=move || auth_email.get() on:input=move |ev| set_auth_email.set(event_target_value(&ev)) /></label> }.into_any()
-                        } else { ().into_any() }}
-                        {if is_reset() {
-                            view! { <label class="auth-label">"Токен из письма"<input class="auth-input" autocomplete="one-time-code" placeholder="Токен сброса" prop:value=move || auth_token.get() on:input=move |ev| set_auth_token.set(event_target_value(&ev)) /></label> }.into_any()
-                        } else { ().into_any() }}
-                        {if is_login() || is_register() || is_reset() {
-                            view! { <label class="auth-label">"Пароль"<input class="auth-input" type="password" autocomplete="new-password" placeholder="Минимум 12 символов" prop:value=move || auth_password.get() on:input=move |ev| set_auth_password.set(event_target_value(&ev)) /></label> }.into_any()
-                        } else { ().into_any() }}
-                        <button class="primary-button auth-submit" disabled=move || auth_busy.get() on:click=move |_| {
-                            if auth_busy.get() { return; }
-                            set_auth_busy.set(true);
-                            set_auth_message.set(String::new());
-                            let mode = auth_mode.get();
-                            let email = auth_email.get();
-                            let password = auth_password.get();
-                            let name = auth_name.get();
-                            let token = auth_token.get();
-                            spawn_local(async move {
-                                let result = match mode.as_str() {
-                                    "login" => auth_post("/v1/auth/login", serde_json::json!({"email":email,"password":password})).await,
-                                    "register" => auth_post("/v1/auth/register", serde_json::json!({"email":email,"display_name":name,"password":password})).await,
-                                    "forgot" => auth_post("/v1/auth/password/forgot", serde_json::json!({"email":email})).await,
-                                    "reset" => auth_post("/v1/auth/password/reset", serde_json::json!({"token":token,"new_password":password})).await,
-                                    _ => Err("Неизвестное действие".to_string()),
-                                };
-                                match result {
-                                    Ok(_) => {
-                                        if mode == "forgot" {
-                                            set_auth_message.set("Если аккаунт существует, письмо отправлено. Проверьте почту.".to_string());
-                                        } else if mode == "reset" {
-                                            set_auth_message.set("Пароль изменён. Теперь войдите с новым паролем.".to_string());
-                                            set_auth_mode.set("login".to_string());
-                                            set_auth_token.set(String::new());
-                                            set_auth_password.set(String::new());
-                                        } else {
-                                            set_auth_message.set("Вход выполнен. Сессия сохранена в защищённой cookie.".to_string());
-                                            set_notice.set("Вы вошли в Movo.".to_string());
-                                            set_show_auth.set(false);
-                                        }
-                                    }
-                                    Err(error) => set_auth_message.set(error),
+            <div class="modal-backdrop auth-backdrop" class:auth-visible=move || show_auth.get()>
+                <section class="modal-card auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+                    <button class="modal-close" aria-label="Закрыть" on:click=move |_| set_show_auth.set(false)><Icon name="close" size=22 /></button>
+                    <div class="auth-brand-mark">"m"</div>
+                    <p class="eyebrow">"MOVO ACCOUNT"</p>
+                    <h2 id="auth-title">"Аккаунт Movo"</h2>
+                    <p class="muted auth-description">"Выберите действие и заполните нужные поля."</p>
+                    <div class="auth-mode-tabs">
+                        <button class:mode-active=move || auth_mode.get() == "login" on:click=move |_| { set_auth_mode.set("login".to_string()); set_auth_message.set(String::new()); }>"Вход"</button>
+                        <button class:mode-active=move || auth_mode.get() == "register" on:click=move |_| { set_auth_mode.set("register".to_string()); set_auth_message.set(String::new()); }>"Регистрация"</button>
+                        <button class:mode-active=move || auth_mode.get() == "forgot" on:click=move |_| { set_auth_mode.set("forgot".to_string()); set_auth_message.set(String::new()); }>"Забыли пароль"</button>
+                        <button class:mode-active=move || auth_mode.get() == "reset" on:click=move |_| { set_auth_mode.set("reset".to_string()); set_auth_message.set(String::new()); }>"Новый пароль"</button>
+                    </div>
+                    <label class="auth-label">"Имя (для регистрации)"
+                        <input class="auth-input" autocomplete="name" placeholder="Как вас зовут?" prop:value=move || auth_name.get() on:input=move |ev| set_auth_name.set(event_target_value(&ev)) />
+                    </label>
+                    <label class="auth-label">"Электронная почта"
+                        <input class="auth-input" type="email" autocomplete="email" placeholder="name@example.com" prop:value=move || auth_email.get() on:input=move |ev| set_auth_email.set(event_target_value(&ev)) />
+                    </label>
+                    <label class="auth-label">"Пароль (12–128 символов)"
+                        <input class="auth-input" type="password" autocomplete="new-password" placeholder="Введите пароль" prop:value=move || auth_password.get() on:input=move |ev| set_auth_password.set(event_target_value(&ev)) />
+                    </label>
+                    <label class="auth-label">"Токен из письма (только для сброса)"
+                        <input class="auth-input" autocomplete="one-time-code" placeholder="Токен сброса" prop:value=move || auth_token.get() on:input=move |ev| set_auth_token.set(event_target_value(&ev)) />
+                    </label>
+                    <button class="primary-button auth-submit" disabled=move || auth_busy.get() on:click=move |_| {
+                        if auth_busy.get() { return; }
+                        set_auth_busy.set(true);
+                        set_auth_message.set(String::new());
+                        let mode = auth_mode.get();
+                        let email = auth_email.get();
+                        let password = auth_password.get();
+                        let name = auth_name.get();
+                        let token = auth_token.get();
+                        spawn_local(async move {
+                            let result = match mode.as_str() {
+                                "login" => auth_post("/v1/auth/login", serde_json::json!({"email":email,"password":password})).await,
+                                "register" => auth_post("/v1/auth/register", serde_json::json!({"email":email,"display_name":name,"password":password})).await,
+                                "forgot" => auth_post("/v1/auth/password/forgot", serde_json::json!({"email":email})).await,
+                                "reset" => auth_post("/v1/auth/password/reset", serde_json::json!({"token":token,"new_password":password})).await,
+                                _ => Err("Неизвестное действие".to_string()),
+                            };
+                            match result {
+                                Ok(_) if mode == "forgot" => set_auth_message.set("Если аккаунт существует, письмо отправлено. Проверьте почту.".to_string()),
+                                Ok(_) if mode == "reset" => {
+                                    set_auth_message.set("Пароль изменён. Теперь войдите с новым паролем.".to_string());
+                                    set_auth_mode.set("login".to_string());
+                                    set_auth_token.set(String::new());
+                                    set_auth_password.set(String::new());
                                 }
-                                set_auth_busy.set(false);
-                            });
-                        }}>{move || if auth_busy.get() { "Подождите..." } else if is_login() { "Войти" } else if is_register() { "Создать аккаунт" } else if is_forgot() { "Отправить ссылку" } else { "Сменить пароль" }}</button>
-                        {if is_login() {
-                            view! { <div class="auth-links"><button on:click=move |_| { set_auth_mode.set("forgot".to_string()); set_auth_message.set(String::new()); }>"Забыли пароль?"</button><button on:click=move |_| { set_auth_mode.set("register".to_string()); set_auth_message.set(String::new()); }>"Регистрация"</button></div> }.into_any()
-                        } else if is_register() {
-                            view! { <div class="auth-links"><button on:click=move |_| { set_auth_mode.set("login".to_string()); set_auth_message.set(String::new()); }>"Уже есть аккаунт? Войти"</button></div> }.into_any()
-                        } else {
-                            view! { <div class="auth-links"><button on:click=move |_| { set_auth_mode.set("login".to_string()); set_auth_message.set(String::new()); }>"Назад ко входу"</button></div> }.into_any()
-                        }}
-                        {if is_login() || is_register() {
-                            view! { <><div class="auth-divider"><span>"или"</span></div><button class="google-auth-button" disabled=API_BASE_URL.is_empty() on:click=move |_| {
-                                if !API_BASE_URL.is_empty() {
-                                    let url = format!("{}/v1/auth/google", API_BASE_URL.trim_end_matches('/'));
-                                    if let Some(window) = web_sys::window() { let _ = window.location().set_href(&url); }
+                                Ok(_) => {
+                                    set_auth_message.set("Вход выполнен. Сессия сохранена в cookie.".to_string());
+                                    set_notice.set("Вы вошли в Movo.".to_string());
+                                    set_show_auth.set(false);
                                 }
-                            }><span class="google-g">"G"</span>"Продолжить с Google"</button></> }.into_any()
-                        } else { ().into_any() }}
-                        <p class="auth-feedback" role="status">{move || auth_message.get()}</p>
-                        {if API_BASE_URL.is_empty() {
-                            view! { <p class="auth-config-warning">"API ещё не настроен. В GitHub Actions добавьте Variable MOVO_API_URL с HTTPS-адресом Rust API."</p> }.into_any()
-                        } else { ().into_any() }}
-                    </section>
-                </div> }.into_any()
-            } else { ().into_any() }}
+                                Err(error) => set_auth_message.set(error),
+                            }
+                            set_auth_busy.set(false);
+                        });
+                    }>{move || if auth_busy.get() { "Подождите..." } else { match auth_mode.get().as_str() { "login" => "Войти", "register" => "Создать аккаунт", "forgot" => "Отправить ссылку", "reset" => "Сменить пароль", _ => "Продолжить" } }}</button>
+                    <div class="auth-divider"><span>"или"</span></div>
+                    <button class="google-auth-button" disabled=API_BASE_URL.is_empty() on:click=move |_| {
+                        if !API_BASE_URL.is_empty() {
+                            let url = format!("{}/v1/auth/google", API_BASE_URL.trim_end_matches('/'));
+                            if let Some(window) = web_sys::window() { let _ = window.location().set_href(&url); }
+                        }
+                    }><span class="google-g">"G"</span>"Продолжить с Google"</button>
+                    <p class="auth-feedback" role="status">{move || auth_message.get()}</p>
+                    {if API_BASE_URL.is_empty() {
+                        view! { <p class="auth-config-warning">"API ещё не настроен. Добавьте GitHub Actions Variable MOVO_API_URL с HTTPS-адресом Rust API."</p> }
+                    } else { view! { <p class="auth-config-hint">"Подключение к серверу Movo настроено."</p> } }}
+                </section>
+            </div>
 
             <div class="toast" role="status">{move || notice.get()}</div>
 
