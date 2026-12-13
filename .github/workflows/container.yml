@@ -20,11 +20,12 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 1
+      - name: Download repository source
+        run: |
+          mkdir -p source
+          curl --fail --location --retry 3 \
+            "https://codeload.github.com/${GITHUB_REPOSITORY}/tar.gz/refs/heads/main" \
+            | tar -xz --strip-components=1 -C source
 
       - name: Set lowercase image name
         id: image
@@ -40,7 +41,7 @@ jobs:
       - name: Build and publish API image
         uses: docker/build-push-action@v6
         with:
-          context: ./server
+          context: ./source/server
           push: true
           tags: |
             ${{ steps.image.outputs.name }}:latest
