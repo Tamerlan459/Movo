@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { onAuthStateChanged, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, verifyPasswordResetCode, confirmPasswordReset, signOut, type User } from 'firebase/auth'
 import {
-  arrayUnion, collection, deleteField, doc, getDoc, getDocs, onSnapshot, orderBy, query,
+  arrayUnion, collection, deleteField, doc, getDoc, getDocs, onSnapshot, query,
   serverTimestamp, setDoc, updateDoc, where, writeBatch, type Timestamp
 } from 'firebase/firestore'
 import {
